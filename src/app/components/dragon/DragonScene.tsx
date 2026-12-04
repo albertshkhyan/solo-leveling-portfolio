@@ -17,6 +17,7 @@ import { Ground, ImpactBurst, type StageRef } from './Ground';
 import { Mist } from './Mist';
 import { Character, CHARACTER_MODEL_URL } from './Character';
 import { Igris } from './Igris';
+import { ShadowReach } from './ShadowReach';
 import { ChargeUp } from './Charge';
 import { createDirector } from './director';
 import { CAMERA_FOV, CAMERA_PITCH, CAMERA_Z, containedImageRect, createBaseCamera, toNdc, type StageLayout } from './layout';
@@ -64,6 +65,10 @@ export interface DragonSceneProps {
   igris?: IgrisCall;
   /** Summon is being charged (pointed at, held down or focused): the scene gathers itself (HERO.charge). */
   charging?: boolean;
+  /** The character has been clicked after ARISE: he changes into the System pose, his phone out. */
+  system?: boolean;
+  /** Called once the System's status window is fully drawn on his phone. */
+  onSystemOpened?: () => void;
 }
 
 export type IgrisCall = 'down' | 'rise' | 'up';
@@ -99,6 +104,8 @@ export default function DragonScene({
   actorsHidden = false,
   igris = 'down',
   charging = false,
+  system = false,
+  onSystemOpened,
 }: DragonSceneProps) {
   const director = useMemo(() => {
     const d = createDirector();
@@ -239,6 +246,8 @@ export default function DragonScene({
               <Character
                 director={director}
                 summoned={summoned}
+                system={system}
+                onSystemOpened={onSystemOpened}
                 stage={stage}
                 baseCamera={baseCamera}
                 reducedMotion={reducedMotion}
@@ -252,6 +261,7 @@ export default function DragonScene({
           {characterDrawn && (
             <Suspense fallback={null}>
               <group visible={!actorsHidden}>
+                <ShadowReach director={director} stage={stage} baseCamera={baseCamera} reducedMotion={reducedMotion} />
                 <Igris director={director} stage={stage} layout={layout} baseCamera={baseCamera} reducedMotion={reducedMotion} />
               </group>
             </Suspense>

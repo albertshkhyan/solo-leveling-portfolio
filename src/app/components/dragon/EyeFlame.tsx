@@ -1,10 +1,24 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { HERO } from './hero';
 import type { Director } from './director';
 
 const E = HERO.character.eyes;
+const ARISE = HERO.character.arise.eyes;
+const SYSTEM = HERO.character.system.eyes;
+const STAND_LEFT = new THREE.Vector3(...E.left);
+const STAND_RIGHT = new THREE.Vector3(...E.right);
+const ARISE_LEFT = new THREE.Vector3(...ARISE.left);
+const ARISE_RIGHT = new THREE.Vector3(...ARISE.right);
+const SYSTEM_LEFT = new THREE.Vector3(...SYSTEM.left);
+const SYSTEM_RIGHT = new THREE.Vector3(...SYSTEM.right);
+
+/** How far his head is each later pose's, whose eyes are elsewhere: 0..1 each, the System's after ARISE's. */
+export interface EyeMix {
+  arise: number;
+  system: number;
+}
 
 /**
  * His eyes, and the energy that leaves his right one. The sculpt has no eyes under its fringe
@@ -150,11 +164,14 @@ function trailGeometry() {
 interface EyeFlameProps {
   director: Director;
   reducedMotion: boolean;
-  /** The ARISE action: while it plays, the eyes flare and the trail swells around its apex. */
-  arise: THREE.AnimationAction | null;
+  /** Which pose's eyes to be at (HERO.character.arise.eyes, .system.eyes), written each frame by Character. */
+  eyeMix: MutableRefObject<EyeMix>;
 }
 
-export function EyeFlame({ director, reducedMotion, arise }: EyeFlameProps) {
+export function EyeFlame({ director, reducedMotion, eyeMix }: EyeFlameProps) {
+  const leftMesh = useRef<THREE.Mesh>(null);
+  const rightMesh = useRef<THREE.Mesh>(null);
+  const trailMesh = useRef<THREE.Mesh>(null);
   const { eyeGeometry, trailGeo, left, right, trail } = useMemo(() => {
     const color = new THREE.Color(E.color);
     const eye = (tilt: number) =>
@@ -207,14 +224,13 @@ export function EyeFlame({ director, reducedMotion, arise }: EyeFlameProps) {
   useFrame((_, delta) => {
     if (!reducedMotion) time.current += Math.min(delta, 0.1);
     const t = time.current;
-    // The flare of ARISE: up with the hand, held while it is open, gone as it comes down. Most of
-    // the way there while Summon is charged.
-    let flare = 0;
-    if (arise && arise.isRunning()) {
-      const s = arise.time;
-      flare = THREE.MathUtils.smoothstep(s, 0.55, 1.0) * (1 - THREE.MathUtils.smoothstep(s, 2.7, 3.6));
-    }
-    flare = Math.max(flare, director.charge * HERO.charge.eyes);
+    // The flare of ARISE (with his gesture: director.arise), and most of the way there while Summon is charged.
+    const flare = Math.max(director.arise, director.charge * HERO.charge.eyes);
+    // The eyes go with his head: each pose's eyes are elsewhere.
+    const mix = eyeMix.current;
+    leftMesh.current?.position.copy(STAND_LEFT).lerp(ARISE_LEFT, mix.arise).lerp(SYSTEM_LEFT, mix.system);
+    rightMesh.current?.position.copy(STAND_RIGHT).lerp(ARISE_RIGHT, mix.arise).lerp(SYSTEM_RIGHT, mix.system);
+    trailMesh.current?.position.copy(STAND_RIGHT).lerp(ARISE_RIGHT, mix.arise).lerp(SYSTEM_RIGHT, mix.system);
     const flicker = reducedMotion ? 1 : 0.92 + 0.08 * Math.sin(t * 17) * Math.sin(t * 7.3);
     const glow = E.intensity * flicker * (1 + flare * E.flare + director.flash * 0.3);
     left.uniforms.uIntensity.value = glow;
@@ -226,9 +242,9 @@ export function EyeFlame({ director, reducedMotion, arise }: EyeFlameProps) {
 
   return (
     <group>
-      <mesh geometry={eyeGeometry} material={left} position={E.left} renderOrder={3} frustumCulled={false} />
-      <mesh geometry={eyeGeometry} material={right} position={E.right} renderOrder={3} frustumCulled={false} />
-      <mesh geometry={trailGeo} material={trail} position={E.right} renderOrder={3} frustumCulled={false} />
+      <mesh ref={leftMesh} geometry={eyeGeometry} material={left} position={E.left} renderOrder={3} frustumCulled={false} />
+      <mesh ref={rightMesh} geometry={eyeGeometry} material={right} position={E.right} renderOrder={3} frustumCulled={false} />
+      <mesh ref={trailMesh} geometry={trailGeo} material={trail} position={E.right} renderOrder={3} frustumCulled={false} />
     </group>
   );
 }

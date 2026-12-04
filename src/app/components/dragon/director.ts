@@ -29,6 +29,12 @@ export interface Director {
   igrisAt: number | null;
   /** Scene time the summon started (the shout, the gesture), or null before it. */
   summonAt: number | null;
+  /** 0..1: the flare of ARISE on the character (his eyes and their trail), with his gesture. */
+  arise: number;
+  /** Scene time the System was called up (he was clicked after ARISE and his phone model was in), or null before. */
+  systemAt: number | null;
+  /** World position of the point between Igris's feet: where he stands, or will rise. */
+  igrisFeet: THREE.Vector3;
   /** Summon is being charged (pointed at, held or focused), and how far the charge has built
    *  (0..1, eased; it builds and dies away over HERO.charge.riseS and fallS). */
   charging: boolean;
@@ -77,6 +83,9 @@ export function createDirector(): Director {
     shadow: 0,
     igrisAt: null,
     summonAt: null,
+    arise: 0,
+    systemAt: null,
+    igrisFeet: new THREE.Vector3(),
     charging: false,
     charge: 0,
     shake: 0,

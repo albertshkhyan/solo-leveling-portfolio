@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'motion/react';
-import { Sparkles, Zap, Check } from 'lucide-react';
-import { Suspense, lazy, useCallback, useMemo, useState, useEffect, useRef } from 'react';
+import { Sparkles, Zap, Check, MousePointerClick } from 'lucide-react';
+import { Suspense, lazy, useCallback, useLayoutEffect, useMemo, useState, useEffect, useRef } from 'react';
 import { useScrollToSection } from '@/hooks/useScrollToSection';
 import characterImage from '@/assets/jinwoo-poster.webp';
 import ariseWordImage from '@/assets/arise-word-summon-shadow-army.webp';
@@ -8,6 +8,7 @@ import ariseAudioUrl from '@/assets/audio/arise-solo-leveling.mp3';
 import { ErrorBoundary } from './ErrorBoundary';
 import { hasSeenIntro } from './dragon/introMemory';
 import { HERO } from './dragon/hero';
+import { ARISE_POSE } from './dragon/choreography';
 import type { IgrisCall } from './dragon/DragonScene';
 import { containedImageRect } from './dragon/imageRect';
 import {
@@ -47,8 +48,14 @@ const ARISE_WORD_LATEST_MS = 400;
 const SCROLL_AFTER_MS = 3000;
 // The summon video's top edge fades in, so lightning entering from above has no hard line.
 const VIDEO_TOP_FADE = 'linear-gradient(to bottom, transparent 0%, #000 6%)';
+// Once the live summon has changed him into the ARISE pose (ARISE_POSE), he can be clicked, this
+// much later: the sweep is done and the word has gone.
+const SYSTEM_TARGET_AFTER_MS = ARISE_POSE.up[1] * 1000 + 600;
 
 type VideoPhase = 'off' | 'starting' | 'on' | 'ending';
+/** The System: closed until he is clicked after ARISE, opening while the scene changes him into
+ *  the pose with his phone, open once its status window is drawn on it. */
+type SystemPhase = 'closed' | 'opening' | 'open';
 
 export function HeroSection() {
   const scrollToSection = useScrollToSection();
@@ -83,6 +90,11 @@ export function HeroSection() {
   const [pointing, setPointing] = useState(false);
   const [focused, setFocused] = useState(false);
   const charging = (pointing || focused) && !summoned;
+  // After ARISE he is a click target (over his image's box, measured below) that calls up the
+  // System: once, since the target goes with the first click.
+  const [systemTarget, setSystemTarget] = useState(false);
+  const [system, setSystem] = useState<SystemPhase>('closed');
+  const [characterBox, setCharacterBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   // The video downloaded ahead of the click (preloadVideo), and the address it is played from.
   const videoDownload = useRef<{ controller: AbortController; done: boolean } | null>(null);
   const videoBlobUrl = useRef<string | null>(null);
@@ -237,7 +249,31 @@ export function HeroSection() {
     setSceneSummoned(true);
     setIgris(igrisRisen ? 'up' : 'rise');
     later(() => document.getElementById('skills')?.scrollIntoView({ behavior: 'smooth' }), SCROLL_AFTER_MS);
+    later(() => setSystemTarget(true), SYSTEM_TARGET_AFTER_MS);
   };
+
+  // Clicked after ARISE: the scene changes him into the System pose. Once only.
+  const callSystem = () => {
+    setSystem((phase) => (phase === 'closed' ? 'opening' : phase));
+  };
+
+  // Where his picture shows in its column (its element's box is taller, the picture at its
+  // bottom), for the click target over him.
+  useLayoutEffect(() => {
+    const img = characterRef.current;
+    if (!img || !systemTarget) return;
+    const measure = () => {
+      const column = img.parentElement?.getBoundingClientRect();
+      if (!column || !img.naturalWidth) return;
+      const r = containedImageRect(img);
+      setCharacterBox({ left: r.left - column.left, top: r.top - column.top, width: r.width, height: r.height });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(img);
+    if (img.parentElement) ro.observe(img.parentElement);
+    return () => ro.disconnect();
+  }, [systemTarget]);
 
   const onVideoPlaying = () => {
     if (videoPhaseRef.current !== 'starting') return;
@@ -353,6 +389,8 @@ export function HeroSection() {
               actorsHidden={actorsHidden}
               igris={igris}
               charging={charging}
+              system={system !== 'closed'}
+              onSystemOpened={() => setSystem('open')}
               characterImg={characterRef}
               textColumn={textColumnRef}
               onCharacterReady={() => setCharacterInScene(true)}
@@ -640,6 +678,32 @@ export function HeroSection() {
                   opacity: characterInScene || actorsHidden ? 0 : 1,
                 }}
               />
+
+              {/* After ARISE, he is the way to the System: a click target over his image's box */}
+              {systemTarget && system === 'closed' && characterInScene && characterBox && (
+                <>
+                  <button
+                    type="button"
+                    onClick={callSystem}
+                    aria-label="Open the System: his status window"
+                    className="absolute z-[3] cursor-pointer rounded-3xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00E0FF]/70"
+                    style={characterBox}
+                  />
+                  <motion.div
+                    className="absolute z-[3] left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-1.5 rounded-full text-xs sm:text-sm text-[#00E0FF] bg-[#0B0F14]/70 border border-[#00E0FF]/40 backdrop-blur pointer-events-none whitespace-nowrap"
+                    style={{ top: characterBox.top + characterBox.height - 44 }}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: [0, 1, 1], y: 0, boxShadow: ['0 0 0 rgba(0,224,255,0)', '0 0 18px rgba(0,224,255,0.35)', '0 0 0 rgba(0,224,255,0)'] }}
+                    transition={{ opacity: { duration: 0.6, delay: 0.4 }, y: { duration: 0.5, delay: 0.4 }, boxShadow: { duration: 2.4, repeat: Infinity, ease: 'easeInOut' } }}
+                    aria-hidden
+                  >
+                    <MousePointerClick className="w-4 h-4" />
+                    <span className="[@media(hover:none)]:hidden">Click</span>
+                    <span className="hidden [@media(hover:none)]:inline">Tap</span>
+                    him to open the System
+                  </motion.div>
+                </>
+              )}
 
               {/* Floating particles around character */}
               {!characterInScene &&
