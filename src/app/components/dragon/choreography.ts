@@ -225,3 +225,61 @@ export function impactEnvelope(t: number): number {
   const x = t - INTRO.landAt;
   return x < 0 ? 0 : Math.exp(-x * 3.2);
 }
+
+/** Seconds into the summon of a frame of the summon video (30 fps, its first frame at 0). */
+const videoFrame = (f: number) => (f - 1) / 30;
+
+/**
+ * Igris's rise, on the frames of the summon video (IGRIS_* in scripts/blender/summon.py), so the
+ * live scene and the video play it on the same beats. Seconds since the summon started; the page
+ * shows ARISE at 1 s.
+ */
+export const IGRIS_RISE = {
+  /** The pool spreads at his feet (and its darkness comes up over the first 3 frames). */
+  poolOpen: [videoFrame(22), videoFrame(34)] as const,
+  /** He rises out of it, slow out of the pool, gathering speed, then settling. */
+  rise: [videoFrame(30), videoFrame(74)] as const,
+  /** After the rise, the shadow on him drains away over this long. */
+  settle: 12 / 30,
+  /** His eyes come on: a flash, then a steady glow. */
+  eyesAt: videoFrame(70),
+  /** The pool closes again, to a third of its size, and fades. */
+  poolClose: [videoFrame(86), videoFrame(110)] as const,
+  /** When the smoke and the sparks are born. */
+  smoke: [videoFrame(26), videoFrame(82)] as const,
+  motes: [videoFrame(22), videoFrame(88)] as const,
+} as const;
+
+export interface IgrisRiseState {
+  /** How far under the ground he is: 1 = all of him (and a little more), 0 = standing on it. */
+  sink: number;
+  /** 0..1: how much of the shadow is still on him (the dark band and the line of light). */
+  swallow: number;
+  /** The pool: its size (fraction of its full radius) and how strongly it shows (0..1). */
+  poolSize: number;
+  pool: number;
+  /** His eyes: 0..1 on, and 0..1 of the flash as they come on. */
+  eyes: number;
+  eyeFlare: number;
+}
+
+/** Where the rise is at `t` seconds since the summon started (before 0: not begun, he is under). */
+export function igrisRise(t: number): IgrisRiseState {
+  const R = IGRIS_RISE;
+  const [r0, r1] = R.rise;
+  const x = clamp01((t - r0) / (r1 - r0));
+  const up = (1 - Math.cos(Math.PI * x)) / 2; // ease in and out (SINE in summon.py)
+  const [p0, p1] = R.poolOpen;
+  const [c0, c1] = R.poolClose;
+  const open = smoothstep(p0, p1, t);
+  const e = R.eyesAt;
+  const eyes = smoothstep(e - 1 / 30, e + 2 / 30, t);
+  return {
+    sink: 1 - up,
+    swallow: 1 - smoothstep(r1, r1 + R.settle, t),
+    poolSize: 0.05 + 0.95 * open - 0.65 * smoothstep(c0, c1, t),
+    pool: smoothstep(p0, p0 + 3 / 30, t) * (1 - smoothstep(c0, c1, t)),
+    eyes,
+    eyeFlare: eyes * (1 - smoothstep(e + 2 / 30, e + 10 / 30, t)),
+  };
+}

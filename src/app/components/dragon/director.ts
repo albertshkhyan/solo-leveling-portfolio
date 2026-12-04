@@ -24,6 +24,9 @@ export interface Director {
   flashBig: boolean;
   /** 0..1 red Kamish → blue shadow soldier. */
   shadow: number;
+  /** Scene time Igris's rise started (the summon), -Infinity once he is standing without having
+   *  risen here (the summon video played it), or null while he has not been summoned. */
+  igrisAt: number | null;
   /** Camera shake amplitude in world units. */
   shake: number;
   /** 0..1 wind from the wings at the character (hair, coat, mist, embers). */
@@ -66,6 +69,7 @@ export function createDirector(): Director {
     flashSeed: 0,
     flashBig: false,
     shadow: 0,
+    igrisAt: null,
     shake: 0,
     gust: 0,
     impactTime: -1,

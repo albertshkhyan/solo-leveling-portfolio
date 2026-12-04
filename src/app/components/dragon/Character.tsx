@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import { HERO } from './hero';
 import { EyeFlame } from './EyeFlame';
 import { KAMISH_RED, SHADOW_BLUE, type Director } from './director';
-import { CHARACTER_DISTANCE, pointAtViewDistance, type Stage } from './layout';
+import type { Stage } from './layout';
 import type { StageRef } from './Ground';
+import { CEL_GLSL, OUTLINE_FRAG, celUniforms, createPosterFrame, fitPosterFrame } from './cel';
 
 /**
  * Sung Jinwoo: public/models/jinwoo.glb, built by scripts/blender/wanderer.py from a Meshy AI
@@ -19,10 +20,8 @@ export const CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}models/jinwoo.glb
 const C = HERO.character;
 
 /**
- * Cel shading in his own colours (the texture, times the inked creases): one hard step from light
- * to a tinted shadow, a cool sheen where dark cloth faces the light, and an edge light from the
- * storm behind him (red, blue once the shadow is summoned; lightning makes it flare). The light is
- * fixed to the camera, not the world, so he stays readable against the dark sky.
+ * Cel shading in his own colours (the texture, times the inked creases; see CEL_GLSL), with the edge
+ * light red from the storm behind him, blue once the shadow is summoned.
  */
 const VERT = /* glsl */ `
 #include <common>
@@ -47,38 +46,14 @@ void main() {
 }`;
 
 const FRAG = /* glsl */ `
-uniform sampler2D uMap;
-uniform vec3 uLight;
-uniform float uShadeAt;
-uniform vec3 uShade;
-uniform vec3 uSheen;
-uniform vec3 uRimColor;
-uniform float uRim;
-uniform float uFlash;
+${CEL_GLSL}
 varying vec3 vColor;
 varying vec2 vUv;
 varying vec3 vNormal;
 varying vec3 vView;
 void main() {
-  vec3 n = normalize(vNormal);
-  vec3 v = normalize(vView);
   vec3 base = texture2D(uMap, vUv).rgb * vColor;
-  float ndl = dot(n, uLight);
-  float lit = smoothstep(uShadeAt - 0.02, uShadeAt + 0.02, ndl);
-  vec3 col = base * mix(uShade, vec3(1.0), lit);
-
-  // Dark cloth and hair would be flat black: give what faces the light a band of cool sheen.
-  float dark = 1.0 - smoothstep(0.03, 0.30, dot(base, vec3(0.299, 0.587, 0.114)));
-  float band = smoothstep(0.66, 0.70, ndl) * 0.45 + smoothstep(0.86, 0.89, dot(n, normalize(uLight + v))) * 0.55;
-  col += uSheen * band * dark;
-
-  // Edge light from behind.
-  float fres = 1.0 - max(dot(n, v), 0.0);
-  float rim = smoothstep(0.70, 0.78, fres);
-  col += uRimColor * rim * (uRim + uFlash * ${C.rimFlash.toFixed(2)});
-  col *= 1.0 + uFlash * 0.3;
-
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(celShade(base, normalize(vNormal), normalize(vView)), 1.0);
   #include <colorspace_fragment>
 }`;
 
@@ -98,17 +73,6 @@ void main() {
   gl_Position = projectionMatrix * mv;
 }`;
 
-const OUTLINE_FRAG = /* glsl */ `
-uniform vec3 uColor;
-void main() {
-  gl_FragColor = vec4(uColor, 1.0);
-  #include <colorspace_fragment>
-}`;
-
-const _center = new THREE.Vector3();
-const _offset = new THREE.Vector3();
-const _up = new THREE.Vector3();
-const _look = new THREE.Matrix4();
 const _yaw = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -134,6 +98,7 @@ export function Character({ director, summoned, stage, baseCamera, reducedMotion
   const group = useRef<THREE.Group>(null);
   const notified = useRef(false);
   const yaw = useRef(0);
+  const frame = useMemo(() => createPosterFrame(), []);
   const { scene, animations } = useGLTF(CHARACTER_MODEL_URL, false, true);
 
   // The figure: its skinned mesh if it has one, else its first mesh.
@@ -154,16 +119,7 @@ export function Character({ director, summoned, stage, baseCamera, reducedMotion
         vertexShader: VERT,
         fragmentShader: FRAG,
         vertexColors: true,
-        uniforms: {
-          uMap: { value: null as THREE.Texture | null },
-          uLight: { value: new THREE.Vector3(...C.light).normalize() },
-          uShadeAt: { value: C.shadeAt },
-          uShade: { value: new THREE.Color(C.shade) },
-          uSheen: { value: new THREE.Color(C.sheen).multiplyScalar(C.sheenAmount) },
-          uRimColor: { value: KAMISH_RED.clone() },
-          uRim: { value: C.rim },
-          uFlash: { value: 0 },
-        },
+        uniforms: celUniforms(C, KAMISH_RED),
         fog: false,
       }),
     []
@@ -280,30 +236,22 @@ export function Character({ director, summoned, stage, baseCamera, reducedMotion
     const g = group.current;
     const s: Stage | null = stage.current;
     if (!g || !s || !body) return;
-    const r = s.character;
     const F = C.frame;
 
-    // Fit the poster's window (C.frame, in the model's own plane) onto the DOM image's box, using
-    // the unshaken camera: same centre, same height.
-    const cx = (r.left + r.right) / 2;
-    const center = _center.copy(pointAtViewDistance(baseCamera, cx, (r.top + r.bottom) / 2, CHARACTER_DISTANCE));
-    const top = pointAtViewDistance(baseCamera, cx, r.top, CHARACTER_DISTANCE);
-    const bottom = pointAtViewDistance(baseCamera, cx, r.bottom, CHARACTER_DISTANCE);
-    const scale = top.distanceTo(bottom) / (F.top - F.bottom);
+    // The poster's window (C.frame, in the model's own plane) on the DOM image's box, facing the camera.
+    fitPosterFrame(s, baseCamera, frame);
+    const scale = frame.scale;
+    const cx = (s.character.left + s.character.right) / 2;
 
-    // Facing the camera from where he stands, then turned a little toward the pointer.
+    // Turned a little toward the pointer.
     const dt = Math.min(rawDelta, 1 / 20);
     if (!reducedMotion) mixer.update(Math.min(rawDelta, 0.25)); // real time, to stay with the audio
     const follow = THREE.MathUtils.clamp(director.pointer.x - cx, -1, 1) * THREE.MathUtils.degToRad(C.followDeg);
     const sway = Math.sin(director.time * 0.45) * THREE.MathUtils.degToRad(C.swayDeg);
     yaw.current = THREE.MathUtils.damp(yaw.current, reducedMotion ? 0 : follow + sway, 2.5, dt);
-    _up.set(0, 1, 0).applyQuaternion(baseCamera.quaternion);
-    _look.lookAt(baseCamera.position, center, _up);
-    g.quaternion.setFromRotationMatrix(_look).multiply(_yaw.setFromAxisAngle(Y_AXIS, yaw.current));
+    g.quaternion.copy(frame.quaternion).multiply(_yaw.setFromAxisAngle(Y_AXIS, yaw.current));
     g.scale.setScalar(scale);
-    _offset.set((F.left + F.right) / 2, (F.top + F.bottom) / 2, 0).multiplyScalar(scale);
-    _offset.applyQuaternion(_yaw.setFromRotationMatrix(_look));
-    g.position.copy(center).sub(_offset);
+    g.position.copy(frame.origin);
     g.visible = true;
 
     const u = material.uniforms;

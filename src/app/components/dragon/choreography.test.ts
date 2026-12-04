@@ -19,6 +19,8 @@ import {
   flyAway,
   eyeGlow,
   fireBreath,
+  IGRIS_RISE,
+  igrisRise,
 } from './choreography';
 
 describe('dragon choreography', () => {
@@ -173,5 +175,28 @@ describe('dragon choreography', () => {
 
   it('the whole entrance takes six seconds', () => {
     expect(SETTLED_TIME).toBeCloseTo(6);
+  });
+
+  it('Igris is under the ground until ARISE, rises out of the pool and is standing, eyes lit, once it closes', () => {
+    const before = igrisRise(-1);
+    expect(before.sink).toBe(1);
+    expect(before.pool).toBe(0);
+    expect(before.eyes).toBe(0);
+    // ARISE is shown at 1 s: the pool is open by then and he has only just started up.
+    const arise = igrisRise(1);
+    expect(arise.pool).toBeGreaterThan(0.9);
+    expect(arise.sink).toBeGreaterThan(0.95);
+    let prev = 1;
+    for (let t = 0; t <= 4; t += 0.05) {
+      const s = igrisRise(t).sink;
+      expect(s).toBeLessThanOrEqual(prev + 1e-9);
+      prev = s;
+    }
+    const end = igrisRise(4);
+    expect(end).toMatchObject({ sink: 0, swallow: 0, pool: 0, eyes: 1, eyeFlare: 0 });
+    expect(end.poolSize).toBeCloseTo(0.35);
+    // The eyes come on as he finishes rising, and the shadow drains off him after.
+    expect(IGRIS_RISE.eyesAt).toBeLessThan(IGRIS_RISE.rise[1]);
+    expect(igrisRise(IGRIS_RISE.rise[1]).swallow).toBe(1);
   });
 });

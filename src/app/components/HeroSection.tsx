@@ -7,6 +7,7 @@ import ariseWordImage from '@/assets/arise-word-summon-shadow-army.webp';
 import ariseAudioUrl from '@/assets/audio/arise-solo-leveling.mp3';
 import { ErrorBoundary } from './ErrorBoundary';
 import { hasSeenIntro } from './dragon/introMemory';
+import type { IgrisCall } from './dragon/DragonScene';
 import { containedImageRect } from './dragon/imageRect';
 import {
   SUMMON_VIDEO,
@@ -71,6 +72,8 @@ export function HeroSection() {
   const videoPhaseRef = useRef<VideoPhase>('off');
   const [actorsHidden, setActorsHidden] = useState(false);
   const [sceneSummoned, setSceneSummoned] = useState(false);
+  // Igris rises at ARISE: in the video when it plays, else in the live scene.
+  const [igris, setIgris] = useState<IgrisCall>('down');
   const timers = useRef<number[]>([]);
 
   useEffect(() => {
@@ -155,9 +158,11 @@ export function HeroSection() {
     audio.pause();
   };
 
-  // The live scene's summon (the dragon roars and turns into a shadow), then on to the skills.
-  const summonLive = () => {
+  // The live scene's summon (the dragon roars and turns into a shadow, and Igris rises unless the
+  // video has just shown him rising), then on to the skills.
+  const summonLive = (igrisRisen = false) => {
     setSceneSummoned(true);
+    setIgris(igrisRisen ? 'up' : 'rise');
     later(() => document.getElementById('skills')?.scrollIntoView({ behavior: 'smooth' }), SCROLL_AFTER_MS);
   };
 
@@ -187,7 +192,7 @@ export function HeroSection() {
     // It never started: the shout goes with the live summon instead.
     if (phase === 'starting') startShout();
     setActorsHidden(false);
-    summonLive();
+    summonLive(phase === 'on');
     setPhase('ending');
     later(() => setPhase('off'), SUMMON_VIDEO.fadeMs);
   };
@@ -268,6 +273,7 @@ export function HeroSection() {
             <DragonScene
               summoned={sceneSummoned}
               actorsHidden={actorsHidden}
+              igris={igris}
               characterImg={characterRef}
               textColumn={textColumnRef}
               onCharacterReady={() => setCharacterInScene(true)}
