@@ -16,6 +16,7 @@ import { BreathEmbers, FeetMist, GroundCracks, Sun } from './Cinematic';
 import { Ground, ImpactBurst, type StageRef } from './Ground';
 import { Mist } from './Mist';
 import { Character, CHARACTER_MODEL_URL } from './Character';
+import { Igris } from './Igris';
 import { createDirector } from './director';
 import { CAMERA_FOV, CAMERA_PITCH, CAMERA_Z, containedImageRect, createBaseCamera, toNdc, type StageLayout } from './layout';
 
@@ -57,7 +58,12 @@ export interface DragonSceneProps {
   /** Hides the dragon and the character (and what hangs off them), leaving the storm, while
    *  something else plays them: the pre-rendered summon video. */
   actorsHidden?: boolean;
+  /** Igris: not summoned ('down'), rising out of his pool from now on ('rise': the live summon), or
+   *  already standing ('up': the summon video played his rise). */
+  igris?: IgrisCall;
 }
+
+export type IgrisCall = 'down' | 'rise' | 'up';
 
 /**
  * Full-bleed WebGL backdrop for the hero: a storm sky, Kamish's approach and landing behind
@@ -88,6 +94,7 @@ export default function DragonScene({
   skipIntro,
   onIntroEnd,
   actorsHidden = false,
+  igris = 'down',
 }: DragonSceneProps) {
   const director = useMemo(() => {
     const d = createDirector();
@@ -109,6 +116,14 @@ export default function DragonScene({
   const isNarrow = typeof window !== 'undefined' && window.innerWidth < 768;
   // Phones get the storm and the character but no dragon (and never download the model).
   const [withDragon] = useState(() => typeof window === 'undefined' || window.innerWidth >= HERO.layout.mobileBelow);
+  // Igris's model is fetched once the character is drawn, so it never holds him up.
+  const [characterDrawn, setCharacterDrawn] = useState(false);
+
+  useEffect(() => {
+    if (igris === 'down') director.igrisAt = null;
+    else if (igris === 'up') director.igrisAt = -Infinity;
+    else if (director.igrisAt === null) director.igrisAt = director.time;
+  }, [igris, director]);
 
   useEffect(() => {
     const el = wrapper.current;
@@ -213,10 +228,20 @@ export default function DragonScene({
                 stage={stage}
                 baseCamera={baseCamera}
                 reducedMotion={reducedMotion}
-                onFirstFrame={onCharacterReady}
+                onFirstFrame={() => {
+                  setCharacterDrawn(true);
+                  onCharacterReady?.();
+                }}
               />
             </group>
           </Suspense>
+          {characterDrawn && (
+            <Suspense fallback={null}>
+              <group visible={!actorsHidden}>
+                <Igris director={director} stage={stage} layout={layout} baseCamera={baseCamera} reducedMotion={reducedMotion} />
+              </group>
+            </Suspense>
+          )}
           <ImpactBurst director={director} stage={stage} count={isNarrow ? 260 : 600} />
           <Embers director={director} stage={stage} count={isNarrow ? 160 : 380} />
           <RoarShockwave director={director} />

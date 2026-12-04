@@ -233,6 +233,56 @@ export const HERO = {
     },
   },
 
+  /**
+   * Igris, the shadow knight who rises out of a pool of shadow at ARISE: the 3D model
+   * public/models/igris.glb (built by scripts/blender/igris.py). He rises in the pre-rendered
+   * summon video too (scripts/blender/summon.py) and is standing where it leaves him once it has
+   * played; when the live scene plays the summon instead, he rises here, on the same beats
+   * (IGRIS_RISE in choreography.ts). Cel shaded like the character, in a shadow's colours.
+   */
+  igris: {
+    /**
+     * Where he stands, as `summon.py build` prints it (IGRIS): his feet seen in the character's
+     * plane (metres from the point between the character's feet, like `character.frame`), how big a
+     * metre of him looks there, how far behind the character he really stands (metres: it only
+     * decides what hides what), and his turn (degrees, + toward his left).
+     */
+    place: { x: -0.7968, y: 0.0893, scale: 0.8214, behind: 1.0, yawDeg: 0 },
+    /** Where that would put him over the text column (or, on phones, off the screen), he moves in
+     *  behind the character, keeping this gap from it (fraction of the viewport width). */
+    textGap: 0.02,
+    light: [-0.45, 0.5, 0.75] as [number, number, number],
+    shadeAt: 0.12,
+    shade: '#4b4d8c',
+    sheen: '#4f7fd6',
+    sheenAmount: 0.12,
+    /** His edge light is the summoned shadow's blue: at rest, and how much a lightning strike adds. */
+    rim: 0.9,
+    rimFlash: 1.4,
+    outline: 0.0014,
+    outlineColor: '#04050b',
+    /** While he rises: how far above the pool's surface he is swallowed in shadow (metres), and the
+     *  line of light where he comes out of it (brightness, 0 = none). */
+    band: 0.45,
+    edgeGlow: 2.5,
+    /** The pool he rises out of: radius (metres), rim colour and brightness. */
+    pool: { radius: 0.9, color: '#7b5cff', glow: 2.2 },
+    /** Dark puffs and blue sparks rising out of the pool while he rises. */
+    smoke: 48,
+    motes: 160,
+    /** His eyes' light, which comes on as he finishes rising. Metres from between his feet (x to his
+     *  left, y up, z toward the viewer), printed by igris.py as EYES; halo diameter (metres). */
+    eyes: {
+      left: [0.082, 1.759, 0.07] as [number, number, number],
+      right: [0.032, 1.759, 0.106] as [number, number, number],
+      color: '#55c6ff',
+      size: 0.06,
+      intensity: 1.5,
+      /** How much brighter they flash as they come on (1 = twice as bright). */
+      flare: 2,
+    },
+  },
+
   /** Lava glow between the chest scales; it swells with each breath (low on the breath in, high at the top). */
   lava: { color: '#ff5a14', low: 0.6, high: 2.0 },
 
