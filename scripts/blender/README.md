@@ -64,23 +64,77 @@ to pose and preview without exporting. All angles are in SETTINGS at the top of 
 
 # Sung Jinwoo (hero character)
 
-Two scripts build `public/models/jinwoo.glb` and the poster `src/assets/jinwoo-poster.webp` from
-the Sketchfab download "Sung Jinwoo" by pgmugo1998 (CC-BY-4.0, see `ATTRIBUTIONS.md`). The source
-is one fused sculpt with no colours, UVs or rig.
-
-`jinwoo.py` paints it per vertex: colours grow outward from seed points (`SEEDS`, `BOXES`) and
-stop at creases, `LIMITS` fences each colour into a box, and the valleys are darkened so folds
-still read as lines. It cuts the arms and hands free of the coat they are sculpted into
-(`ARM_CUTS`: thin slots along the joins; `free_hands`), reduces the mesh to `TARGET_FACES`, stands
-it on the floor facing forward and renders the poster.
-
-`jinwoo_rig.py` gives that mesh a skeleton (`BONES`: 45 deforming bones, plus IK controls for
-feet and hands), skin weights (bone heat, then corrected: the freed arms follow only arm bones,
-the coat's skirt and the hair get their own chains), and two clips, `idle` and `arise`, and
-exports the skinned model Meshopt-compressed.
+`wanderer.py` builds `public/models/jinwoo.glb` and the poster `src/assets/jinwoo-poster.webp` from
+"Shadowblade Wanderer", a textured model generated with Meshy AI (see `ATTRIBUTIONS.md`): one fused
+mesh of 850k triangles with a base colour, normal and roughness texture, no rig. The script welds
+it and drops crumbs, darkens the creases in the vertex colours (`INK`) so folds still read as drawn
+lines under the website's flat cel shading (which multiplies the texture by them), reduces it to
+`TARGET_FACES` triangles keeping the UVs, stands it on the floor facing forward, exports a GLB with
+only the base colour texture, and renders the poster through the hero camera.
 
 ```bash
-blender -b --factory-startup --python scripts/blender/jinwoo.py -- path/to/sung_jinwoo/scene.gltf OUT_DIR
+blender -b --factory-startup --python scripts/blender/wanderer.py -- path/to/wanderer.glb OUT_DIR review
+npx @gltf-transform/cli resize --width 1024 --height 1024 OUT_DIR/jinwoo.glb OUT_DIR/a.glb
+npx @gltf-transform/cli webp --quality 85 OUT_DIR/a.glb OUT_DIR/b.glb
+npx @gltf-transform/cli meshopt OUT_DIR/b.glb public/models/jinwoo.glb
+cwebp -q 82 -alpha_q 100 -exact OUT_DIR/jinwoo-poster.png -o src/assets/jinwoo-poster.webp
+```
+
+`review` renders four views in the website's look to `OUT_DIR/review/`. Then:
+
+- Copy the `FRAME {...}` line the script prints into `HERO.character.frame`
+  (`src/app/components/dragon/hero.ts`). It is the poster's window around the model, and is what
+  makes the live model stand exactly where the poster image sits in the page.
+- Copy the `EYES {...}` line into `HERO.character.eyes.left` / `.right`: where the eye lights sit,
+  in metres from between his feet (`EYES` in the script says where the eyes are on the source model).
+- Bump `?v=` in `index.html` (preload) and in `CHARACTER_MODEL_URL`
+  (`src/app/components/dragon/Character.tsx`).
+
+The poster keeps the old artwork's proportions (`POSTER_ASPECT`) because the page's layout is
+built around that box, and leaves `HEADROOM` above his head for the navigation bar. The look of
+the live model (light, shadow tint, sheen, rim, outline) is set in `HERO.character`, not in Blender.
+The model has no skeleton, so the website's `idle` and `arise` clips do not play; `Character.tsx`
+still plays them from a model that has them.
+
+## Previous character (no longer shipped)
+
+`jinwoo.py` and `jinwoo_rig.py` built the earlier model from the Sketchfab sculpt "Sung Jinwoo"
+by pgmugo1998 and a generated head: painted per vertex, rigged, with `idle` and `arise` clips. They
+are kept for reference.
+
+<details>
+<summary>Original notes</summary>
+
+
+Two scripts build `public/models/jinwoo.glb` and the poster `src/assets/jinwoo-poster.webp` from
+two downloads: the Sketchfab sculpt "Sung Jinwoo" by pgmugo1998 (CC-BY-4.0, see
+`ATTRIBUTIONS.md`), one fused mesh with no colours, UVs or rig, and a head generated with Meshy AI
+(a GLB of the bust, untextured), which replaces the sculpt's own: that one has no face under its
+fringe (the hair is the surface there, and the skin behind it was never finished).
+
+`jinwoo.py` paints the sculpt per vertex: colours grow outward from seed points (`SEEDS`, `BOXES`)
+and stop at creases, `LIMITS` fences each colour into a box, and the valleys are darkened so folds
+still read as lines. It takes the sculpt's head off (its hair, and the skin above `HEAD['cut']`)
+and puts the generated one on (`graft_head`): the bust's collar, shoulders and crumbs are dropped,
+the rest reduced to `HEAD['faces']` triangles, painted hair and skin the same way from
+`HEAD_SEEDS` (in the bust's own units: about 1.9 tall, eyes near z = 0, facing -y), scaled by
+`HEAD['scale']`, set down at `HEAD['at']` (source units) with its chin where the sculpt's was and
+its neck reaching into the coat's collar, where skin below `HEAD['neck']` is cut off. Before that
+it cuts the arms and hands free of the coat they are sculpted into (`ARM_CUTS`: thin slots along
+the joins; `free_hands`: the booleans need the sculpt without the head's shells), and after it
+reduces the mesh to `TARGET_FACES`, stands it on the floor facing forward and renders the poster. `jinwoo-web.blend` is written before the export, for a look in Blender.
+The eyes' lights (`HERO.character.eyes`) sit where the generated head's eyes stand on the
+finished model, in metres.
+
+`jinwoo_rig.py` gives that mesh a skeleton (`BONES`: 45 deforming bones, plus IK controls for
+feet and hands), skin weights (bone heat for the body, then corrected: the freed arms follow only
+arm bones, the coat's skirt and the hair get their own chains; the generated head, everything not
+joined to the body, is rigid on the head bone, its neck blending to the neck bone over
+`NECK_BLEND`), and two clips, `idle` and `arise`, and exports the skinned model
+Meshopt-compressed.
+
+```bash
+blender -b --factory-startup --python scripts/blender/jinwoo.py -- path/to/sung_jinwoo/scene.gltf path/to/head.glb OUT_DIR
 blender -b --factory-startup --python scripts/blender/jinwoo_rig.py -- OUT_DIR review
 cp OUT_DIR/jinwoo.glb public/models/jinwoo.glb
 # OUT_DIR/jinwoo-poster.png -> src/assets/jinwoo-poster.webp (any WebP encoder, keep the alpha channel)
@@ -111,6 +165,8 @@ Then:
 The poster keeps the old artwork's proportions (`POSTER_ASPECT`) because the page's layout is
 built around that box, and leaves `HEADROOM` above his head for the navigation bar. Colours are in
 `PALETTE`. Seed coordinates are in the source model's units (about 1.9 tall, centred on the
-origin). Add `paint` as a third argument to stop after painting; `OUT_DIR/jinwoo-painted.blend`
+origin). Add `paint` as a fourth argument to stop after painting (the head on); `OUT_DIR/jinwoo-painted.blend`
 and `jinwoo-seeds.json` (where each seed landed) are written for review. The look of the live
 model (light, shadow tint, sheen, rim, outline) is set in `HERO.character`, not in Blender.
+
+</details>

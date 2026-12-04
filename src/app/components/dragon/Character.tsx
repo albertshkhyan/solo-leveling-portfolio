@@ -1,35 +1,39 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { createPortal, useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { HERO } from './hero';
+import { EyeFlame } from './EyeFlame';
 import { KAMISH_RED, SHADOW_BLUE, type Director } from './director';
 import { CHARACTER_DISTANCE, pointAtViewDistance, type Stage } from './layout';
 import type { StageRef } from './Ground';
 
 /**
- * Sung Jinwoo: public/models/jinwoo.glb, built by scripts/blender/jinwoo.py (painted per vertex, no
- * textures) and jinwoo_rig.py (skeleton, skin weights, and the clips `idle` and `arise`). After
- * replacing the model, bump `?v=` here and in index.html (preload).
+ * Sung Jinwoo: public/models/jinwoo.glb, built by scripts/blender/wanderer.py from a Meshy AI
+ * generation: a still figure (no skeleton) with a base colour texture, its creases inked in the
+ * vertex colours. A model with a skeleton and the clips `idle` and `arise` is also understood, and
+ * plays them. After replacing the model, bump `?v=` here and in index.html (preload).
  */
-export const CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}models/jinwoo.glb?v=4`;
+export const CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}models/jinwoo.glb?v=9`;
 
 const C = HERO.character;
 
 /**
- * Cel shading in his own colours: one hard step from light to a tinted shadow, a cool sheen where
- * dark cloth faces the light, and an edge light from the storm behind him (red, blue once the
- * shadow is summoned; lightning makes it flare). The light is fixed to the camera, not the world,
- * so he stays readable against the dark sky.
+ * Cel shading in his own colours (the texture, times the inked creases): one hard step from light
+ * to a tinted shadow, a cool sheen where dark cloth faces the light, and an edge light from the
+ * storm behind him (red, blue once the shadow is summoned; lightning makes it flare). The light is
+ * fixed to the camera, not the world, so he stays readable against the dark sky.
  */
 const VERT = /* glsl */ `
 #include <common>
 #include <skinning_pars_vertex>
 varying vec3 vColor;
+varying vec2 vUv;
 varying vec3 vNormal;
 varying vec3 vView;
 void main() {
   vColor = color.rgb;
+  vUv = uv;
   // position and normal as his skeleton has moved them: transformed, objectNormal
   #include <beginnormal_vertex>
   #include <skinbase_vertex>
@@ -43,6 +47,7 @@ void main() {
 }`;
 
 const FRAG = /* glsl */ `
+uniform sampler2D uMap;
 uniform vec3 uLight;
 uniform float uShadeAt;
 uniform vec3 uShade;
@@ -51,17 +56,19 @@ uniform vec3 uRimColor;
 uniform float uRim;
 uniform float uFlash;
 varying vec3 vColor;
+varying vec2 vUv;
 varying vec3 vNormal;
 varying vec3 vView;
 void main() {
   vec3 n = normalize(vNormal);
   vec3 v = normalize(vView);
+  vec3 base = texture2D(uMap, vUv).rgb * vColor;
   float ndl = dot(n, uLight);
   float lit = smoothstep(uShadeAt - 0.02, uShadeAt + 0.02, ndl);
-  vec3 col = vColor * mix(uShade, vec3(1.0), lit);
+  vec3 col = base * mix(uShade, vec3(1.0), lit);
 
   // Dark cloth and hair would be flat black: give what faces the light a band of cool sheen.
-  float dark = 1.0 - smoothstep(0.03, 0.30, dot(vColor, vec3(0.299, 0.587, 0.114)));
+  float dark = 1.0 - smoothstep(0.03, 0.30, dot(base, vec3(0.299, 0.587, 0.114)));
   float band = smoothstep(0.66, 0.70, ndl) * 0.45 + smoothstep(0.86, 0.89, dot(n, normalize(uLight + v))) * 0.55;
   col += uSheen * band * dark;
 
@@ -103,6 +110,7 @@ const _offset = new THREE.Vector3();
 const _up = new THREE.Vector3();
 const _look = new THREE.Matrix4();
 const _yaw = new THREE.Quaternion();
+const _m = new THREE.Matrix4();
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 interface CharacterProps {
@@ -119,8 +127,8 @@ interface CharacterProps {
  * The character, standing in the 3D scene exactly where his DOM image sits (the image stays in the
  * page for layout and accessibility, hidden once this renders). Living in the scene lets the dragon
  * land *behind* him and the dust roll *in front of* him. He faces the camera and turns a little
- * toward the pointer. His skeleton plays the model's own clips: `idle` (breathing, shifting his
- * weight) in a loop, and `arise` (the right hand raised, opening, closing) once per summon.
+ * toward the pointer. If the model has a skeleton, it plays the model's own clips: `idle` in a
+ * loop, and `arise` once per summon. The current model is a still figure, and only turns.
  */
 export function Character({ director, summoned, stage, baseCamera, reducedMotion, onFirstFrame }: CharacterProps) {
   const group = useRef<THREE.Group>(null);
@@ -128,13 +136,17 @@ export function Character({ director, summoned, stage, baseCamera, reducedMotion
   const yaw = useRef(0);
   const { scene, animations } = useGLTF(CHARACTER_MODEL_URL, false, true);
 
+  // The figure: its skinned mesh if it has one, else its first mesh.
   const body = useMemo(() => {
-    let found: THREE.SkinnedMesh | null = null;
+    let skinned: THREE.SkinnedMesh | null = null;
+    let plain: THREE.Mesh | null = null;
     scene.traverse((o) => {
-      if (!found && (o as THREE.SkinnedMesh).isSkinnedMesh) found = o as THREE.SkinnedMesh;
+      if (!skinned && (o as THREE.SkinnedMesh).isSkinnedMesh) skinned = o as THREE.SkinnedMesh;
+      else if (!plain && (o as THREE.Mesh).isMesh) plain = o as THREE.Mesh;
     });
-    return found as THREE.SkinnedMesh | null;
+    return (skinned ?? plain) as THREE.Mesh | null;
   }, [scene]);
+  const skeleton = body && (body as THREE.SkinnedMesh).isSkinnedMesh ? (body as THREE.SkinnedMesh).skeleton : null;
 
   const material = useMemo(
     () =>
@@ -143,6 +155,7 @@ export function Character({ director, summoned, stage, baseCamera, reducedMotion
         fragmentShader: FRAG,
         vertexColors: true,
         uniforms: {
+          uMap: { value: null as THREE.Texture | null },
           uLight: { value: new THREE.Vector3(...C.light).normalize() },
           uShadeAt: { value: C.shadeAt },
           uShade: { value: new THREE.Color(C.shade) },
@@ -174,20 +187,28 @@ export function Character({ director, summoned, stage, baseCamera, reducedMotion
     [material, outline]
   );
 
-  // Dress the loaded mesh in the cel material, and draw it a second time, on the same skeleton, as the ink line.
+  // Dress the loaded mesh in the cel material (its own texture, if it has one), and draw it a
+  // second time, on the same skeleton if any, as the ink line.
   useLayoutEffect(() => {
     if (!body) return;
     const loaded = body.material;
+    const map = (loaded as THREE.MeshStandardMaterial).map ?? null;
+    material.uniforms.uMap.value = map;
     body.material = material;
     body.frustumCulled = false; // its bounds are the rest pose's
     body.renderOrder = 2;
-    let ink: THREE.SkinnedMesh | null = null;
+    let ink: THREE.Mesh | null = null;
     if (C.outline > 0 && body.parent) {
-      ink = new THREE.SkinnedMesh(body.geometry, outline);
+      if (skeleton) {
+        const skinned = new THREE.SkinnedMesh(body.geometry, outline);
+        skinned.bind(skeleton, (body as THREE.SkinnedMesh).bindMatrix);
+        ink = skinned;
+      } else {
+        ink = new THREE.Mesh(body.geometry, outline);
+      }
       ink.position.copy(body.position);
       ink.quaternion.copy(body.quaternion);
       ink.scale.copy(body.scale);
-      ink.bind(body.skeleton, body.bindMatrix);
       ink.frustumCulled = false;
       ink.renderOrder = 2;
       body.parent.add(ink);
@@ -196,7 +217,24 @@ export function Character({ director, summoned, stage, baseCamera, reducedMotion
       body.material = loaded;
       ink?.removeFromParent();
     };
-  }, [body, material, outline]);
+  }, [body, skeleton, material, outline]);
+
+  // The eyes ride on the head bone, if there is one: an anchor there whose axes are the model's own
+  // at rest, so what hangs from it is placed in metres from between his feet, like everything else.
+  // Without a skeleton they hang from the model itself.
+  const headAnchor = useMemo(() => new THREE.Group(), []);
+  useLayoutEffect(() => {
+    if (!body) return;
+    const head = skeleton?.getBoneByName('head');
+    const parent = head ?? scene;
+    scene.updateMatrixWorld(true);
+    parent.add(headAnchor);
+    _m.copy(scene.matrixWorld).invert().multiply(parent.matrixWorld).invert();
+    _m.decompose(headAnchor.position, headAnchor.quaternion, headAnchor.scale);
+    return () => {
+      parent.remove(headAnchor);
+    };
+  }, [body, skeleton, scene, headAnchor]);
 
   const mixer = useMemo(() => new THREE.AnimationMixer(scene), [scene]);
   const clips = useMemo(() => {
@@ -284,6 +322,7 @@ export function Character({ director, summoned, stage, baseCamera, reducedMotion
   return (
     <group ref={group} visible={false}>
       <primitive object={scene} />
+      {createPortal(<EyeFlame director={director} reducedMotion={reducedMotion} arise={clips.arise} />, headAnchor)}
     </group>
   );
 }

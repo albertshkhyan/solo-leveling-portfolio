@@ -17,7 +17,7 @@ bend together); thigh, shin, foot, toe; five two-bone chains for the coat's skir
 Controls (not exported): IK targets and pole targets for the feet (on) and the hands (off: the arms are
 animated FK; raise the `IK` constraint's influence on a forearm to switch).
 """
-import bpy, json, math, os, struct, sys
+import bmesh, bpy, json, math, os, struct, sys
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
@@ -80,6 +80,7 @@ for _name, _d in COAT:
 ARM = ['upperarm', 'forearm', 'hand', 'fingers1', 'fingers2', 'thumb1', 'thumb2']
 SECONDARY = [b[0] for b in BONES if b[0].startswith(('coat_', 'hair_'))]
 ARM_FREE_BELOW = 1.36   # below this height the arms are cut free of the coat (ARM_CUTS in jinwoo.py)
+NECK_BLEND = (1.54, 1.60)   # the generated head goes from the neck bone to the head bone across these heights
 
 
 def select(*objs):
@@ -208,22 +209,45 @@ def skin(mesh_ob, arm):
     def is_part(*which):
         return np.isin(part, [PARTS.index(k) for k in which])
 
-    # 1. bone heat, without the secondary bones (they would steal the legs and the head)
+    # 1. bone heat for the body, without the secondary bones (they would steal the legs and the head)
+    #    and without the head: the generated head (everything not joined to the body: its neck ends
+    #    inside the collar) is many shells, some shut in behind others where no bone can see them,
+    #    and the solver gives up on it. It is rigid anyway, and the hair follows it (3.).
+    whole = components(n, ed, np.ones(n, dtype=bool))
+    head = whole != whole[z.argmin()]
+    body_only = bpy.data.objects.new('heat', me.copy())
+    bpy.context.scene.collection.objects.link(body_only)
+    bm = bmesh.new()
+    bm.from_mesh(body_only.data)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.flatnonzero(head)], context='VERTS')
+    bm.to_mesh(body_only.data)
+    bm.free()
     for name in SECONDARY:
         arm.data.bones[name].use_deform = False
-    mesh_ob.parent = None
-    select(mesh_ob, arm)
+    select(body_only, arm)
     bpy.ops.object.parent_set(type='ARMATURE_AUTO')
     for name in SECONDARY:
         arm.data.bones[name].use_deform = True
     W = np.zeros((n, len(names)))
-    index = {g.index: col[g.name] for g in mesh_ob.vertex_groups if g.name in col}
-    for v in me.vertices:
+    kept = np.flatnonzero(~head)
+    index = {g.index: col[g.name] for g in body_only.vertex_groups if g.name in col}
+    for v in body_only.data.vertices:
         for g in v.groups:
             if g.group in index:
-                W[v.index, index[g.group]] = g.weight
-    if (W.sum(axis=1) < 1e-6).mean() > 0.02:
-        raise SystemExit('automatic weights failed: %d vertices without weights' % int((W.sum(axis=1) < 1e-6).sum()))
+                W[kept[v.index], index[g.group]] = g.weight
+    heat_mesh = body_only.data
+    bpy.data.objects.remove(body_only)
+    bpy.data.meshes.remove(heat_mesh)
+    if (W[kept].sum(axis=1) < 1e-6).mean() > 0.02:
+        raise SystemExit('automatic weights failed: %d vertices without weights' % int((W[kept].sum(axis=1) < 1e-6).sum()))
+    mesh_ob.parent = None
+    select(mesh_ob, arm)
+    bpy.ops.object.parent_set(type='ARMATURE_NAME')   # the armature modifier; the groups are written below
+    # the head: on the head bone, its neck blending down to the neck bone
+    up = ss(*NECK_BLEND, z)
+    W[head, col['head']] = up[head]
+    W[head, col['neck']] = 1 - up[head]
 
     def cols(*prefixes, side=None):
         return [i for i, nm in enumerate(names) if nm.startswith(prefixes) and (side is None or nm.endswith('_' + side))]

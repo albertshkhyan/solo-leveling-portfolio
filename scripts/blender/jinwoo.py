@@ -2,15 +2,18 @@
 Prepares the hero's Sung Jinwoo model for the website from the Sketchfab download
 ("Sung Jinwoo" by pgmugo1998, CC-BY-4.0 — see ATTRIBUTIONS.md).
 
-The source is one fused, uncoloured sculpt (430k triangles, no UVs, no materials). This script
-  1. welds it and drops stray fragments,
+The source is one fused, uncoloured sculpt (430k triangles, no UVs, no materials). Its head is
+replaced by a head generated with Meshy AI (a GLB, untextured: see ATTRIBUTIONS.md). This script
+  1. welds the sculpt and drops stray fragments,
   2. paints it: each region (hair, skin, coat, ...) grows over the surface from the seed points in
      SEEDS and stops in the creases between the parts,
-  3. darkens the creases, like inked lines, and reduces it to a web-sized mesh,
-  4. stands it on z = 0 facing -Y and exports a GLB with the colours in COLOR_0 (no textures),
-  5. renders a transparent poster through the hero camera (the page shows it until WebGL starts).
+  3. cuts the arms and hands free of the coat, takes its head off and puts the generated one on,
+     painted the same way (HEAD, HEAD_SEEDS),
+  4. darkens the creases, like inked lines, and reduces it to a web-sized mesh,
+  5. stands it on z = 0 facing -Y and exports a GLB with the colours in COLOR_0 (no textures),
+  6. renders a transparent poster through the hero camera (the page shows it until WebGL starts).
 
-  blender -b --factory-startup --python scripts/blender/jinwoo.py -- path/to/sung_jinwoo/scene.gltf OUT_DIR
+  blender -b --factory-startup --python scripts/blender/jinwoo.py -- path/to/sung_jinwoo/scene.gltf path/to/head.glb OUT_DIR
 
 Writes OUT_DIR/jinwoo.glb, OUT_DIR/jinwoo-poster.png, and for checking the painting
 OUT_DIR/jinwoo-painted.blend (full resolution) and jinwoo-seeds.json (where each seed landed). Views used for seeds: `front` looks at his face, `back`
@@ -141,10 +144,10 @@ SEEDS = {
 }
 
 CREASE_COST = 60.0     # how much harder it is for a colour to cross a crease than flat surface
-TARGET_FACES = 110000  # triangles in the exported model
+TARGET_FACES = 140000  # triangles in the exported model
 SILVER_SUNK = -0.0012  # source units: silver sunk deeper than this below its surroundings is a hole in the openwork
 INK = 0.5              # how dark the creases are inked (0 = not at all)
-HEIGHT = 1.86          # metres, floor to the top of the hair
+SCALE = 0.9797         # metres per source unit: the sculpt stood 1.86 tall with its own head on
 HEADROOM = 0.10         # empty space above his head in the poster, as a share of his height
 POSTER_ASPECT = 819 / 1394   # width / height of the poster: the box the page's layout is built around
 HERO_FOV = 38.0        # HERO.camera.fovDeg: he fills its height on a desktop screen
@@ -161,6 +164,7 @@ VIEWS = {  # ray origin for (h, z) and direction
     'back': (lambda h, z: Vector((h, 5, z)), Vector((0, -1, 0))),
     'left': (lambda h, z: Vector((5, h, z)), Vector((-1, 0, 0))),
     'right': (lambda h, z: Vector((-5, h, z)), Vector((1, 0, 0))),
+    'top': (lambda h, z: Vector((h, z, 5)), Vector((0, 0, -1))),
 }
 
 
@@ -235,14 +239,87 @@ def creases(co, no, ed):
     return c / np.maximum(cnt, 1), ln
 
 
+def walls(co, no, ed):
+    """The creases as walls between the regions: per vertex, how much of a wall it is (0..1), and
+    per edge, the cost of crossing it."""
+    curv, ln = creases(co, no, ed)
+    wall = np.clip((np.where(curv > 0, curv, -0.5 * curv) - 0.05) / 0.28, 0, 1)
+    return wall, ln * (1 + CREASE_COST * np.maximum(wall[ed[:, 0]], wall[ed[:, 1]]))
+
+
+def cast(me, co, seeds):
+    """Shoots each seed's ray at the mesh: [(vertex, label)] for the faces hit, and where each landed."""
+    bvh = BVHTree.FromPolygons([tuple(p) for p in co], [tuple(p.vertices) for p in me.polygons])
+    labels = list(PALETTE)
+    hits, placed, missed = [], [], []
+    for name, views in seeds.items():
+        k = labels.index(name)
+        for view, pts in views.items():
+            origin, direction = VIEWS[view]
+            for h, z in pts:
+                loc, _, face, _ = bvh.ray_cast(origin(h, z), direction)
+                placed.append([name, view, h, z, loc is not None])
+                if loc is None:
+                    missed.append((name, view, h, z))
+                    continue
+                hits += [(int(i), k) for i in me.polygons[face].vertices]
+    if missed:
+        print('SEEDS THAT MISSED THE MODEL:', missed)
+    return hits, placed
+
+
+def grow(n, ed, cost, seeded, allowed=None):
+    """Grows every label at once from its seeds [(vertex, label)] along the edges, paying `cost` to
+    cross each; a label only spreads where allowed[label] is true. Returns the label per vertex
+    (-1 where none arrived)."""
+    lab = np.full(n, -1, dtype=np.int64)
+    dist = np.full(n, np.inf)
+    heap = []
+    for i, k in seeded:
+        if dist[i] > 0:
+            dist[i] = 0.0
+            lab[i] = k
+            heap.append((0.0, i))
+    adj = [[] for _ in range(n)]
+    for (a, b), c in zip(ed.tolist(), cost.tolist()):
+        adj[a].append((b, c))
+        adj[b].append((a, c))
+    heapq.heapify(heap)
+    while heap:
+        d, i = heapq.heappop(heap)
+        if d > dist[i]:
+            continue
+        ok = allowed[lab[i]] if allowed is not None else None
+        for j, c in adj[i]:
+            nd = d + c
+            if nd < dist[j] and (ok is None or ok[j]):
+                dist[j] = nd
+                lab[j] = lab[i]
+                heapq.heappush(heap, (nd, j))
+    return lab
+
+
+def tidy(lab, ed, wall, allowed=None, times=3):
+    """A vertex takes the label most of its neighbours across flat surface have."""
+    n, m = len(lab), len(PALETTE)
+    w = 1.0 - 0.95 * np.maximum(wall[ed[:, 0]], wall[ed[:, 1]])
+    for _ in range(times):
+        votes = np.zeros((n, m))
+        np.add.at(votes, (ed[:, 0], lab[ed[:, 1]]), w)
+        np.add.at(votes, (ed[:, 1], lab[ed[:, 0]]), w)
+        votes[np.arange(n), lab] += 1.2
+        if allowed is not None:
+            for k in range(m):
+                votes[~allowed[k], k] = 0
+        lab = votes.argmax(axis=1)
+    return lab
+
+
 def paint(ob):
     me = ob.data
     co, no, ed = arrays(me)
     n = len(co)
-    curv, ln = creases(co, no, ed)
-    wall = np.clip((np.where(curv > 0, curv, -0.5 * curv) - 0.05) / 0.28, 0, 1)
-    cost = ln * (1 + CREASE_COST * np.maximum(wall[ed[:, 0]], wall[ed[:, 1]]))
-
+    wall, cost = walls(co, no, ed)
     labels = list(PALETTE)
 
     def in_box(bx, by, bz):
@@ -257,66 +334,13 @@ def paint(ob):
             allowed.append(ok)
         else:
             allowed.append(np.ones(n, dtype=bool))
-    lab = np.full(n, -1, dtype=np.int32)
-    dist = np.full(n, np.inf)
-    heap = []
-
-    def seed(i, k):
-        if dist[i] > 0:
-            dist[i] = 0.0
-            lab[i] = k
-            heap.append((0.0, i))
-
+    seeded = []
     for name, bx, by, bz in BOXES:
         k = labels.index(name)
-        for i in np.nonzero(in_box(bx, by, bz))[0]:
-            seed(int(i), k)
-    bvh = BVHTree.FromPolygons([tuple(p) for p in co], [tuple(p.vertices) for p in me.polygons])
-    missed, placed = [], []
-    for name, views in SEEDS.items():
-        k = labels.index(name)
-        for view, pts in views.items():
-            origin, direction = VIEWS[view]
-            for h, z in pts:
-                loc, _, face, _ = bvh.ray_cast(origin(h, z), direction)
-                placed.append([name, view, h, z, loc is not None])
-                if loc is None:
-                    missed.append((name, view, h, z))
-                    continue
-                for i in me.polygons[face].vertices:
-                    seed(i, k)
-    if missed:
-        print('SEEDS THAT MISSED THE MODEL:', missed)
-    return_seeds = {'palette': PALETTE, 'seeds': placed}
-
-    # grow every region at once; a region pays CREASE_COST to climb through a crease
-    adj = [[] for _ in range(n)]
-    for (a, b), c in zip(ed.tolist(), cost.tolist()):
-        adj[a].append((b, c))
-        adj[b].append((a, c))
-    heapq.heapify(heap)
-    while heap:
-        d, i = heapq.heappop(heap)
-        if d > dist[i]:
-            continue
-        ok = allowed[lab[i]]
-        for j, c in adj[i]:
-            nd = d + c
-            if nd < dist[j] and ok[j]:
-                dist[j] = nd
-                lab[j] = lab[i]
-                heapq.heappush(heap, (nd, j))
-
-    # tidy: a vertex takes the colour most of its neighbours across flat surface have
-    for _ in range(3):
-        votes = np.zeros((n, len(labels)))
-        w = 1.0 - 0.95 * np.maximum(wall[ed[:, 0]], wall[ed[:, 1]])
-        np.add.at(votes, (ed[:, 0], lab[ed[:, 1]]), w)
-        np.add.at(votes, (ed[:, 1], lab[ed[:, 0]]), w)
-        votes[np.arange(n), lab] += 1.2
-        for k in range(len(labels)):
-            votes[~allowed[k], k] = 0
-        lab = votes.argmax(axis=1)
+        seeded += [(int(i), k) for i in np.nonzero(in_box(bx, by, bz))[0]]
+    hits, placed = cast(me, co, SEEDS)
+    lab = grow(n, ed, cost, seeded + hits, allowed)
+    lab = tidy(lab, ed, wall, allowed)
 
     # The silver is openwork (filigree, chain): what lies sunk between its bars is the cloth behind it.
     deg = np.zeros(n)
@@ -343,7 +367,7 @@ def paint(ob):
     col.data.foreach_set('color', rgba.ravel())
     me.color_attributes.active_color = col
     print('PAINTED', {name: int((lab == k).sum()) for k, name in enumerate(labels)})
-    return return_seeds, lab
+    return {'palette': PALETTE, 'seeds': placed}, lab
 
 
 # ----------------------------------------------------------------------------- arms
@@ -491,6 +515,172 @@ def free_hands(ob, lab):
     return lab
 
 
+# ----------------------------------------------------------------------------- the head
+# The sculpt's head is replaced (its own has no face under the fringe): its hair and the skin above
+# HEAD['cut'] go, and the generated head, HEAD['scale'] times its size, is set down with its origin
+# (about between the eyes) at HEAD['at'], its chin where the sculpt's was and its neck reaching
+# into the coat's collar. The generated bust is many shells: its collar and shoulders (the wide
+# shells that stay below z = 0, and the two running down the chest) and crumbs under HEAD['crumb']
+# vertices are dropped, the rest is reduced to HEAD['faces'] triangles and painted hair / skin the
+# way the body is, from HEAD_SEEDS through its creases (in the bust's own units: it is about 1.9
+# tall, eyes near z = 0, facing -y); a shell no seed reaches takes the label most of its vertices'
+# nearest painted neighbours have. Skin below HEAD['neck'] (source units) is cut off, inside the
+# collar.
+HEAD = dict(scale=0.2, at=(-0.005, -0.02, 0.731), cut=0.59, neck=0.60, faces=300000, crumb=300)
+HEAD_SEEDS = {
+    'skin': {
+        'front': [(0.03, -0.12), (0.0, -0.33), (0.0, -0.24), (-0.25, -0.1), (0.3, -0.1), (0.3, -0.3), (-0.15, -0.2),
+                  (0.15, -0.2), (0.0, -0.55), (-0.15, -0.5), (0.15, -0.5)],
+        'left': [(-0.1, -0.55), (0.0, -0.5), (-0.05, 0.0), (0.0, 0.05)],
+        'right': [(-0.1, -0.55), (0.0, -0.5), (-0.05, 0.0), (0.0, 0.05)],
+        'back': [(0.0, -0.5), (0.15, -0.45), (-0.15, -0.45)],
+    },
+    'hair': {
+        'front': [(0.0, 0.85), (0.0, 0.6), (-0.3, 0.6), (0.3, 0.6), (-0.45, 0.3), (0.45, 0.3), (0.0, 0.3), (-0.15, 0.25),
+                  (0.15, 0.25), (-0.55, 0.15), (0.55, 0.15), (-0.25, 0.4), (0.25, 0.4)],
+        'top': [(0.0, 0.0), (0.2, 0.1), (-0.2, 0.1), (0.0, -0.2), (0.0, 0.25), (0.3, 0.3), (-0.3, 0.3)],
+        'back': [(0.0, 0.5), (0.0, 0.1), (0.3, 0.3), (-0.3, 0.3), (0.0, 0.8), (0.2, 0.0), (-0.2, 0.0)],
+        'left': [(0.2, 0.5), (0.3, 0.2), (0.0, 0.7), (-0.3, 0.6), (0.4, 0.0), (0.1, 0.1)],
+        'right': [(0.2, 0.5), (0.3, 0.2), (0.0, 0.7), (-0.3, 0.6), (0.4, 0.0), (0.1, 0.1)],
+    },
+}
+DEBRIS = 20   # pieces of the reduced mesh with fewer vertices than this are crumbs, and are deleted
+
+
+def components(n, ed):
+    """The connected piece each vertex belongs to (the index of its lowest vertex)."""
+    lab = np.arange(n)
+    while True:
+        old = lab
+        m = np.minimum(lab[ed[:, 0]], lab[ed[:, 1]])
+        np.minimum.at(lab, ed[:, 0], m)
+        np.minimum.at(lab, ed[:, 1], m)
+        for _ in range(3):
+            lab = lab[lab]
+        if np.array_equal(old, lab):
+            return lab
+
+
+def graft_head(ob, lab, path):
+    """Takes the sculpt's head off and joins the generated head (`path`, a GLB) on in its place.
+    Returns the paint labels of the joined mesh."""
+    me = ob.data
+    labels = list(PALETTE)
+    hair, skin = labels.index('hair'), labels.index('skin')
+    co = arrays(me)[0]
+    gone = ((lab == hair) | (lab == skin)) & (co[:, 2] > HEAD['cut'])
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.flatnonzero(gone)], context='VERTS')
+    bm.to_mesh(me)
+    bm.free()
+    lab = lab[~gone]
+
+    bpy.ops.import_scene.gltf(filepath=path)
+    head = [o for o in bpy.data.objects if o.type == 'MESH' and o is not ob][0]
+    hm = head.data
+    bpy.ops.object.select_all(action='DESELECT')
+    head.select_set(True)
+    bpy.context.view_layer.objects.active = head
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    hm.materials.clear()
+    co, no, ed = arrays(hm)
+    comp = components(len(co), ed)
+    sizes = np.bincount(comp)
+    drop = np.zeros(len(co), dtype=bool)
+    for c in np.flatnonzero(sizes):
+        k = comp == c
+        lo, hi = co[k].min(axis=0), co[k].max(axis=0)
+        if sizes[c] < HEAD['crumb'] or (hi[0] - lo[0] > 1.0 and hi[2] < 0.0) or lo[2] < -0.7:
+            drop |= k
+    bm = bmesh.new()
+    bm.from_mesh(hm)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.flatnonzero(drop)], context='VERTS')
+    bm.to_mesh(hm)
+    bm.free()
+    mod = head.modifiers.new('reduce', 'DECIMATE')
+    mod.ratio = min(1.0, HEAD['faces'] / len(hm.polygons))
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    hm.validate()
+
+    co, no, ed = arrays(hm)
+    n = len(co)
+    wall, cost = walls(co, no, ed)
+    hits, _ = cast(hm, co, HEAD_SEEDS)
+    hl = grow(n, ed, cost, hits)
+    if (hl < 0).any():
+        comp = components(n, ed)
+        done = np.flatnonzero(hl >= 0)
+        kd = KDTree(len(done))
+        for i, v in enumerate(done):
+            kd.insert(co[v], i)
+        kd.balance()
+        for c in np.unique(comp[hl < 0]):
+            k = np.flatnonzero(comp == c)
+            near = [hl[done[kd.find(co[i])[1]]] for i in k[::max(1, len(k) // 200)]]
+            hl[k] = np.bincount(near, minlength=len(labels)).argmax()
+    hl = tidy(hl, ed, wall)
+
+    co = co * HEAD['scale'] + np.array(HEAD['at'])
+    hm.vertices.foreach_set('co', co.ravel())
+    low = (hl == skin) & (co[:, 2] < HEAD['neck'])
+    bm = bmesh.new()
+    bm.from_mesh(hm)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.flatnonzero(low)], context='VERTS')
+    bm.to_mesh(hm)
+    bm.free()
+    hl = hl[~low]
+    colors = np.array([srgb(PALETTE[name]) for name in labels])
+    rgba = np.ones((len(hl), 4))
+    rgba[:, :3] = colors[hl]
+    col = hm.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+    col.data.foreach_set('color', rgba.ravel())
+    print('HEAD', int(gone.sum()), 'verts of the sculpt off,', int(drop.sum()), 'of the bust dropped,', len(hl), 'on:',
+          {name: int((hl == k).sum()) for k, name in enumerate(labels) if (hl == k).any()},
+          'top z', round(float(co[:, 2].max()), 3))
+
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    head.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.join()   # the head's vertices follow the body's
+    me.color_attributes.active_color = me.color_attributes['Col']
+    return np.concatenate([lab, hl])
+
+
+def drop_debris(ob):
+    """Deletes the small pieces left floating (crumbs of the generated head, slivers of the cuts),
+    which the rig's bone heat cannot solve."""
+    me = ob.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    seen = set()
+    doomed = []
+    for v in bm.verts:
+        if v in seen:
+            continue
+        piece, stack = [v], [v]
+        seen.add(v)
+        while stack:
+            w = stack.pop()
+            for e in w.link_edges:
+                o = e.other_vert(w)
+                if o not in seen:
+                    seen.add(o)
+                    stack.append(o)
+                    piece.append(o)
+        if len(piece) < DEBRIS:
+            doomed += piece
+    if doomed:
+        bmesh.ops.delete(bm, geom=doomed, context='VERTS')
+        bm.to_mesh(me)
+    bm.free()
+    print('DEBRIS', len(doomed), 'verts dropped')
+
+
 def ink(ob):
     """Darken the valleys of the full-resolution sculpt, so the folds still read as drawn lines
     under flat cel shading once the mesh has been reduced."""
@@ -521,6 +711,28 @@ def reduce(ob, lab):
     bpy.context.view_layer.objects.active = ob
     bpy.ops.object.modifier_apply(modifier=mod.name)
     ob.data.validate()   # the collapse can leave a couple of doubled faces
+    # ... and doubled vertices and slivers along the seams, which stop the rig's bone heat: the faces
+    # on a non-manifold edge are deleted and the hole that leaves (only that one: the mesh has open
+    # edges of its own, the neck's end and the hair's) filled, until none is left
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5)
+    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=1e-5)
+    repaired = 0
+    for _ in range(4):
+        bad = [e for e in bm.edges if not e.is_manifold and not e.is_boundary]
+        if not bad:
+            break
+        repaired += len(bad)
+        faces = list({f for e in bad for f in e.link_faces})
+        bm.verts.index_update()
+        rim = {v.index for f in faces for v in f.verts}
+        bmesh.ops.delete(bm, geom=faces, context='FACES')
+        bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary and all(v.index in rim for v in e.verts)], sides=0)
+    bm.to_mesh(ob.data)
+    bm.free()
+    print('REPAIRED', repaired, 'non-manifold edges')
+    drop_debris(ob)
     for p in ob.data.polygons:
         p.use_smooth = True
     # what each vertex is (index into PALETTE), for the rig's skin weights
@@ -530,17 +742,16 @@ def reduce(ob, lab):
 
 
 def stand(ob):
-    """Feet on z = 0, centred, HEIGHT tall."""
+    """Feet on z = 0, centred, in metres."""
     me = ob.data
     co = np.empty(len(me.vertices) * 3)
     me.vertices.foreach_get('co', co)
     co = co.reshape(-1, 3)
     lo, hi = co.min(axis=0), co.max(axis=0)
-    s = HEIGHT / (hi[2] - lo[2])
     co[:, 0] -= (lo[0] + hi[0]) / 2
     co[:, 1] -= (lo[1] + hi[1]) / 2
     co[:, 2] -= lo[2]
-    co *= s
+    co *= SCALE
     me.vertices.foreach_set('co', co.ravel())
     me.update()
 
@@ -660,19 +871,20 @@ def poster(ob, path, height=1394, margin=0.012, headroom=HEADROOM):
 
 def main():
     args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    if len(args) < 2:
-        raise SystemExit('usage: blender -b --factory-startup --python jinwoo.py -- scene.gltf OUT_DIR')
-    src, out = os.path.abspath(args[0]), os.path.abspath(args[1])
-    only_paint = len(args) > 2 and args[2] == 'paint'
+    if len(args) < 3:
+        raise SystemExit('usage: blender -b --factory-startup --python jinwoo.py -- scene.gltf head.glb OUT_DIR [paint]')
+    src, head, out = (os.path.abspath(a) for a in args[:3])
+    only_paint = len(args) > 3 and args[3] == 'paint'
     os.makedirs(out, exist_ok=True)
     ob = load(src)
     seeds, lab = paint(ob)
     with open(os.path.join(out, 'jinwoo-seeds.json'), 'w') as f:   # where each seed landed, for review overlays
         json.dump(seeds, f)
+    lab = free_arms(ob, lab)   # before the head is on: its shells are not manifold, and the cuts need the sculpt to be
+    lab = graft_head(ob, lab, head)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out, 'jinwoo-painted.blend'))
     if only_paint:
         return
-    lab = free_arms(ob, lab)
     ink(ob)
     reduce(ob, lab)
     stand(ob)
