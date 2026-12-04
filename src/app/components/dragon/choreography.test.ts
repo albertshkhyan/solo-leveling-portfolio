@@ -21,6 +21,7 @@ import {
   fireBreath,
   IGRIS_RISE,
   igrisRise,
+  chargeFlicker,
 } from './choreography';
 
 describe('dragon choreography', () => {
@@ -198,5 +199,29 @@ describe('dragon choreography', () => {
     // The eyes come on as he finishes rising, and the shadow drains off him after.
     expect(IGRIS_RISE.eyesAt).toBeLessThan(IGRIS_RISE.rise[1]);
     expect(igrisRise(IGRIS_RISE.rise[1]).swallow).toBe(1);
+  });
+});
+
+describe('chargeFlicker', () => {
+  const every = [0.3, 0.8] as const;
+  const sample = (charge: number) => Array.from({ length: 400 }, (_, i) => chargeFlicker(i * 0.01, charge, every).amount);
+
+  it('is dark with no charge', () => {
+    expect(Math.max(...sample(0))).toBe(0);
+  });
+
+  it('strikes several times a second, never brighter than the charge', () => {
+    const half = sample(0.5);
+    expect(Math.max(...half)).toBeLessThanOrEqual(0.5);
+    // strikes: rises from near dark to a peak
+    let strikes = 0;
+    for (let i = 1; i < half.length; i++) if (half[i - 1] < 0.05 && half[i] > 0.1) strikes++;
+    expect(strikes).toBeGreaterThanOrEqual(4); // over 4 s
+  });
+
+  it('scales with the charge', () => {
+    const full = sample(1);
+    const half = sample(0.5);
+    full.forEach((v, i) => expect(half[i]).toBeCloseTo(v / 2));
   });
 });

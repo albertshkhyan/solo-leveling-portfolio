@@ -1,10 +1,332 @@
-import { motion } from 'motion/react';
-import { useMemo, useState } from 'react';
+import {
+  animate,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useTransform,
+  type TargetAndTransition,
+  type Transition,
+} from 'motion/react';
+import { useCallback, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { SkillModal } from './SkillModal';
 import { shadowArmy } from '@/data/shadowArmy';
+import type { ShadowSoldier } from '@/types';
+
+/**
+ * The army's entrance: as each card comes into view, its soldier rises out of a pool of shadow, the
+ * way Igris rises in the hero. The pool opens, he comes up out of it with his lower part still
+ * swallowed in shadow and a line of light where he crosses its surface, then the shadow drains
+ * from him and the pool closes to a dark patch at his feet. Times are seconds from his summon.
+ */
+const ARMY = {
+  /** Between one soldier's summon and the next's, when several cards come into view together. */
+  stagger: 0.3,
+  /** The card shows, then the pool opens. */
+  cardS: 0.5,
+  poolAt: 0.15,
+  poolS: 0.45,
+  /** He rises, eased in and out. */
+  riseAt: 0.45,
+  riseS: 1.2,
+  /** Then the shadow on him and the line of light drain away, and the pool closes. */
+  settleS: 0.5,
+  /** Height of the pool's surface above the bottom of the picture (px): nothing of him is drawn below it. */
+  surfacePx: 18,
+  /** Sparks that rise out of the pool with him. */
+  motes: 8,
+} as const;
+const RISEN_AT = ARMY.riseAt + ARMY.riseS;
+
+/** Shadow over the part of him nearest the pool's surface, fading out upward. */
+const BAND_MASK = 'linear-gradient(to top, #000 0%, #000 10%, transparent 38%)';
+/** The line of light: a few pixels right at the surface, softening upward. */
+const EDGE_MASK = 'linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.45) 1.2%, transparent 3.5%)';
+
+/** Paints an element in the shape of `image` (as `object-contain object-bottom` lays it out). */
+function silhouette(image: string, color: string): CSSProperties {
+  const shape = `url(${image})`;
+  return {
+    background: color,
+    maskImage: shape,
+    WebkitMaskImage: shape,
+    maskSize: 'contain',
+    WebkitMaskSize: 'contain',
+    maskRepeat: 'no-repeat',
+    WebkitMaskRepeat: 'no-repeat',
+    maskPosition: 'center bottom',
+    WebkitMaskPosition: 'center bottom',
+  };
+}
+
+/** Where a keyframed animation ends, for showing it at once (reduced motion). */
+function settled(to: TargetAndTransition): TargetAndTransition {
+  return Object.fromEntries(
+    Object.entries(to).map(([key, value]) => [key, Array.isArray(value) ? value[value.length - 1] : value])
+  ) as TargetAndTransition;
+}
+
+interface SoldierCardProps {
+  soldier: ShadowSoldier;
+  selected: boolean;
+  onSelect: () => void;
+  /** Seconds to wait before this soldier's summon, so soldiers coming into view together rise in turn. */
+  claimDelay: () => number;
+  /** Called once he stands. */
+  onRisen: () => void;
+  reducedMotion: boolean;
+}
+
+function SoldierCard({ soldier, selected, onSelect, claimDelay, onRisen, reducedMotion }: SoldierCardProps) {
+  // 1 = all of him under the pool's surface, 0 = standing on it. The figure, its shadow and its line
+  // of light all move with this one value.
+  const sink = useMotionValue(reducedMotion ? 0 : 1);
+  const y = useTransform(sink, (v) => `${v * 100}%`);
+  // Seconds from the moment the card came into view to his summon (null until then).
+  const [start, setStart] = useState<number | null>(reducedMotion ? 0 : null);
+
+  const summon = () => {
+    if (start !== null) return;
+    const delay = claimDelay();
+    setStart(delay);
+    animate(sink, 0, {
+      delay: delay + ARMY.riseAt,
+      duration: ARMY.riseS,
+      ease: [0.45, 0, 0.55, 1],
+      onComplete: onRisen,
+    });
+  };
+
+  /** `to`, played `at` seconds into his summon once it has started; shown at once in reduced motion. */
+  const play = (to: TargetAndTransition, at: number, transition: Transition): TargetAndTransition | undefined => {
+    if (reducedMotion) return settled(to);
+    if (start === null) return undefined;
+    return { ...to, transition: { ...transition, delay: start + at } };
+  };
+  const from = <T,>(value: T) => (reducedMotion ? false : value);
+
+  const motes = useMemo(
+    () =>
+      Array.from({ length: ARMY.motes }, () => ({
+        left: 22 + Math.random() * 56,
+        rise: 70 + Math.random() * 120,
+        delay: Math.random() * ARMY.riseS * 0.8,
+        duration: 0.9 + Math.random() * 0.7,
+      })),
+    []
+  );
+
+  const poolS = RISEN_AT + ARMY.settleS - ARMY.poolAt;
+  const poolTimes = [0, ARMY.poolS / poolS, (RISEN_AT - ARMY.poolAt) / poolS, 1];
+
+  return (
+    <motion.div
+      className="group relative cursor-pointer"
+      initial={from({ opacity: 0, y: 30 })}
+      animate={play({ opacity: 1, y: 0 }, 0, { duration: ARMY.cardS, ease: 'easeOut' })}
+      viewport={{ once: true, amount: 0.35 }}
+      onViewportEnter={summon}
+      onClick={onSelect}
+      whileHover={{ scale: 1.05, z: 50 }}
+    >
+      {/* Card Container */}
+      <div
+        className="relative bg-gradient-to-b from-[#0F1A33] to-[#0A0F1F] rounded-2xl overflow-hidden border-2 transition-all duration-500"
+        style={{
+          borderColor: selected ? soldier.color : 'rgba(59, 164, 255, 0.2)',
+          boxShadow: selected ? `0 0 60px ${soldier.color}80, 0 0 100px ${soldier.accentColor}40` : '0 0 0 transparent',
+        }}
+      >
+        {/* Number Badge: once he stands */}
+        <div className="absolute top-4 left-4 z-20">
+          <motion.div
+            className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-white"
+            style={{
+              background: `linear-gradient(135deg, ${soldier.color}, ${soldier.accentColor})`,
+              boxShadow: `0 0 20px ${soldier.color}80`,
+            }}
+            initial={from({ scale: 0, rotate: -180 })}
+            animate={play({ scale: 1, rotate: 0 }, RISEN_AT - 0.1, { type: 'spring', bounce: 0.6 })}
+          >
+            {soldier.id}
+          </motion.div>
+        </div>
+
+        {/* Shadow Soldier Image */}
+        <div className="relative h-72 overflow-hidden">
+          {/* Glow behind soldier: comes up as he stands */}
+          <motion.div
+            className="absolute inset-0"
+            initial={from({ opacity: 0 })}
+            animate={play({ opacity: 1 }, RISEN_AT - 0.3, { duration: 0.8 })}
+          >
+            <motion.div
+              className="absolute inset-0 blur-2xl opacity-40"
+              style={{ background: `radial-gradient(circle at center, ${soldier.color}, transparent 70%)` }}
+              animate={{ scale: [1, 1.2, 1], opacity: [0.3, 0.6, 0.3] }}
+              transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
+            />
+          </motion.div>
+
+          {/* The pool of shadow he rises from: opens, holds while he rises, then closes to a patch at his feet */}
+          <motion.div
+            className="absolute left-1/2 h-5 w-[72%] rounded-[50%] pointer-events-none"
+            style={{
+              x: '-50%',
+              bottom: ARMY.surfacePx - 10,
+              background: 'radial-gradient(ellipse at center, rgba(4,5,12,0.95) 0%, rgba(4,5,12,0.9) 50%, transparent 72%)',
+              boxShadow: `0 0 18px 3px ${soldier.color}70, inset 0 0 10px ${soldier.accentColor}90`,
+            }}
+            initial={from({ scaleX: 0, scaleY: 0, opacity: 0 })}
+            animate={play(
+              { scaleX: [0, 1, 1, 0.75], scaleY: [0, 1, 1, 0.75], opacity: [0, 1, 1, 0.55] },
+              ARMY.poolAt,
+              { duration: poolS, times: poolTimes, ease: 'easeOut' }
+            )}
+          />
+
+          {/* He rises out of it: nothing of him below its surface (this box's bottom) is drawn */}
+          <div className="absolute inset-x-0 top-0 overflow-hidden z-10" style={{ bottom: ARMY.surfacePx }}>
+            <motion.img
+              src={soldier.image}
+              alt={soldier.name}
+              loading="lazy"
+              decoding="async"
+              className="absolute inset-0 w-full h-full object-contain object-bottom"
+              style={{ y, filter: 'drop-shadow(0 10px 30px rgba(0, 0, 0, 0.8))' }}
+            />
+            {!reducedMotion && (
+              <>
+                {/* While he rises, the shadow still swallows the part of him nearest the surface... */}
+                <motion.div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ maskImage: BAND_MASK, WebkitMaskImage: BAND_MASK }}
+                  initial={{ opacity: 0.92 }}
+                  animate={play({ opacity: 0 }, RISEN_AT, { duration: ARMY.settleS })}
+                >
+                  <motion.div className="absolute inset-0" style={{ y, ...silhouette(soldier.image, '#04050b') }} />
+                </motion.div>
+                {/* ...with a line of light where he crosses it */}
+                <motion.div
+                  className="absolute inset-0 pointer-events-none mix-blend-screen"
+                  style={{ maskImage: EDGE_MASK, WebkitMaskImage: EDGE_MASK }}
+                  initial={{ opacity: 0.85 }}
+                  animate={play({ opacity: 0 }, RISEN_AT, { duration: ARMY.settleS })}
+                >
+                  <motion.div className="absolute inset-0" style={{ y, ...silhouette(soldier.image, soldier.accentColor) }} />
+                </motion.div>
+              </>
+            )}
+          </div>
+
+          {/* Sparks rising out of the pool with him */}
+          {!reducedMotion &&
+            motes.map((m, i) => (
+              <motion.span
+                key={i}
+                className="absolute w-1 h-1 rounded-full pointer-events-none z-20"
+                style={{
+                  left: `${m.left}%`,
+                  bottom: ARMY.surfacePx,
+                  background: i % 2 === 0 ? soldier.color : soldier.accentColor,
+                  boxShadow: `0 0 6px ${i % 2 === 0 ? soldier.color : soldier.accentColor}`,
+                }}
+                initial={{ opacity: 0, y: 0 }}
+                animate={play({ opacity: [0, 1, 0], y: -m.rise }, ARMY.riseAt + m.delay, {
+                  duration: m.duration,
+                  ease: 'easeOut',
+                })}
+              />
+            ))}
+
+          {/* Energy particles around soldier */}
+          {selected && (
+            <>
+              {Array.from({ length: 12 }).map((_, i) => (
+                <motion.div
+                  key={i}
+                  className="absolute w-2 h-2 rounded-full z-20"
+                  style={{
+                    background: i % 2 === 0 ? soldier.color : soldier.accentColor,
+                    boxShadow: `0 0 10px ${i % 2 === 0 ? soldier.color : soldier.accentColor}`,
+                    left: '50%',
+                    top: '50%',
+                  }}
+                  animate={{
+                    x: Math.cos((i * Math.PI * 2) / 12) * 100,
+                    y: Math.sin((i * Math.PI * 2) / 12) * 100,
+                    opacity: [0, 1, 0],
+                    scale: [0, 1, 0],
+                  }}
+                  transition={{ duration: 1.5, repeat: Infinity, delay: i * 0.1 }}
+                />
+              ))}
+            </>
+          )}
+        </div>
+
+        {/* Info Section */}
+        <div className="p-6 space-y-3 relative z-10">
+          <h3 className="text-[18px] font-bold" style={{ color: soldier.color }}>
+            {soldier.name}
+          </h3>
+          <p className="text-[14px] text-[#F5F7FA] font-medium">{soldier.title}</p>
+          <p className="text-[13px] text-[#9BA6B2] leading-relaxed">{soldier.description}</p>
+        </div>
+
+        {/* Bottom glow bar: fills as he rises */}
+        <motion.div
+          className="absolute bottom-0 left-0 right-0 h-1"
+          style={{ background: `linear-gradient(90deg, ${soldier.color}, ${soldier.accentColor})` }}
+          initial={from({ scaleX: 0 })}
+          animate={play({ scaleX: 1 }, ARMY.riseAt, { duration: ARMY.riseS, ease: 'easeInOut' })}
+        />
+
+        {/* Hover glow effect */}
+        <div
+          className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none rounded-2xl"
+          style={{ background: `radial-gradient(circle at center, ${soldier.color}20, transparent 70%)` }}
+        />
+      </div>
+
+      {/* Floating lightning effect: once he stands */}
+      <motion.div
+        className="absolute inset-0 pointer-events-none"
+        initial={from({ opacity: 0 })}
+        animate={play({ opacity: 1 }, RISEN_AT, { duration: 0.6 })}
+      >
+        {[0, 1, 2].map((i) => (
+          <motion.div
+            key={i}
+            className="absolute w-px h-8 rounded-full"
+            style={{
+              background: `linear-gradient(to bottom, ${soldier.color}, transparent)`,
+              left: `${30 + i * 20}%`,
+              top: '10%',
+            }}
+            animate={{ y: [0, 280], opacity: [0, 1, 0] }}
+            transition={{ duration: 2, repeat: Infinity, delay: i * 0.4 + Math.random() * 2, ease: 'linear' }}
+          />
+        ))}
+      </motion.div>
+    </motion.div>
+  );
+}
 
 export function SkillsSection() {
   const [selectedSoldier, setSelectedSoldier] = useState<number | null>(null);
+  const reducedMotion = useReducedMotion() ?? false;
+  // How many soldiers stand: the count under the grid goes up as each one rises.
+  const [risen, setRisen] = useState(() => (reducedMotion ? shadowArmy.length : 0));
+  const onRisen = useCallback(() => setRisen((n) => n + 1), []);
+  // When the next soldier may be summoned (performance.now() ms): those that come into view together
+  // rise one after another, and one coming into view alone rises at once.
+  const nextSummon = useRef(0);
+  const claimDelay = useCallback(() => {
+    const now = performance.now();
+    const at = Math.max(now, nextSummon.current);
+    nextSummon.current = at + ARMY.stagger * 1000;
+    return (at - now) / 1000;
+  }, []);
 
   const ambientParticles = useMemo(
     () =>
@@ -16,17 +338,15 @@ export function SkillsSection() {
       })),
     []
   );
-  
-  const selectedSoldierData = selectedSoldier 
-    ? shadowArmy.find(s => s.id === selectedSoldier) || null 
-    : null;
+
+  const selectedSoldierData = selectedSoldier ? shadowArmy.find((s) => s.id === selectedSoldier) || null : null;
 
   return (
     <>
       <section id="skills" className="py-32 relative overflow-hidden">
         {/* Background */}
         <div className="absolute inset-0 bg-gradient-to-b from-[#0A0F1F] via-[#0F1A33] to-[#0A0F1F]" />
-        
+
         {/* Ambient particles */}
         <div className="absolute inset-0 opacity-30">
           {ambientParticles.map((p, i) => (
@@ -59,7 +379,7 @@ export function SkillsSection() {
             viewport={{ once: true }}
             transition={{ duration: 0.6 }}
           >
-            <motion.h2 
+            <motion.h2
               className="text-[48px] md:text-[64px] leading-tight font-bold mb-6"
               initial={{ opacity: 0, scale: 0.9 }}
               whileInView={{ opacity: 1, scale: 1 }}
@@ -77,206 +397,38 @@ export function SkillsSection() {
 
           {/* Shadow Army Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
-            {shadowArmy.map((soldier, index) => (
-              <motion.div
+            {shadowArmy.map((soldier) => (
+              <SoldierCard
                 key={soldier.id}
-                className="group relative cursor-pointer"
-                initial={{ opacity: 0, y: 100, rotateX: -15 }}
-                whileInView={{ 
-                  opacity: 1, 
-                  y: 0,
-                  rotateX: 0,
-                }}
-                viewport={{ once: true }}
-                transition={{ 
-                  duration: 0.8, 
-                  delay: index * 0.15,
-                  type: 'spring',
-                  bounce: 0.4
-                }}
-                onClick={() => setSelectedSoldier(soldier.id)}
-                whileHover={{ 
-                  scale: 1.05,
-                  z: 50,
-                }}
-              >
-                {/* Card Container */}
-                <div 
-                  className="relative bg-gradient-to-b from-[#0F1A33] to-[#0A0F1F] rounded-2xl overflow-hidden border-2 transition-all duration-500"
-                  style={{
-                    borderColor: selectedSoldier === soldier.id ? soldier.color : 'rgba(59, 164, 255, 0.2)',
-                    boxShadow: selectedSoldier === soldier.id 
-                      ? `0 0 60px ${soldier.color}80, 0 0 100px ${soldier.accentColor}40`
-                      : '0 0 0 transparent',
-                  }}
-                >
-                  {/* Number Badge */}
-                  <div className="absolute top-4 left-4 z-20">
-                    <motion.div
-                      className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-white"
-                      style={{
-                        background: `linear-gradient(135deg, ${soldier.color}, ${soldier.accentColor})`,
-                        boxShadow: `0 0 20px ${soldier.color}80`,
-                      }}
-                      initial={{ scale: 0, rotate: -180 }}
-                      whileInView={{ scale: 1, rotate: 0 }}
-                      viewport={{ once: true }}
-                      transition={{ 
-                        delay: index * 0.15 + 0.3,
-                        type: 'spring',
-                        bounce: 0.6
-                      }}
-                    >
-                      {soldier.id}
-                    </motion.div>
-                  </div>
-
-                  {/* Shadow Soldier Image */}
-                  <div className="relative h-72 overflow-hidden">
-                    {/* Glow behind soldier */}
-                    <motion.div
-                      className="absolute inset-0 blur-2xl opacity-40"
-                      style={{
-                        background: `radial-gradient(circle at center, ${soldier.color}, transparent 70%)`,
-                      }}
-                      animate={{
-                        scale: [1, 1.2, 1],
-                        opacity: [0.3, 0.6, 0.3],
-                      }}
-                      transition={{
-                        duration: 3,
-                        repeat: Infinity,
-                        ease: 'easeInOut',
-                      }}
-                    />
-
-                    {/* Soldier image */}
-                    <motion.img
-                      src={soldier.image}
-                      alt={soldier.name}
-                      loading="lazy"
-                      decoding="async"
-                      className="relative z-10 w-full h-full object-contain"
-                      initial={{ y: 50, opacity: 0 }}
-                      whileInView={{ y: 0, opacity: 1 }}
-                      viewport={{ once: true }}
-                      transition={{ delay: index * 0.15 + 0.4 }}
-                      style={{
-                        filter: 'drop-shadow(0 10px 30px rgba(0, 0, 0, 0.8))',
-                      }}
-                    />
-
-                    {/* Energy particles around soldier */}
-                    {selectedSoldier === soldier.id && (
-                      <>
-                        {Array.from({ length: 12 }).map((_, i) => (
-                          <motion.div
-                            key={i}
-                            className="absolute w-2 h-2 rounded-full"
-                            style={{
-                              background: i % 2 === 0 ? soldier.color : soldier.accentColor,
-                              boxShadow: `0 0 10px ${i % 2 === 0 ? soldier.color : soldier.accentColor}`,
-                              left: '50%',
-                              top: '50%',
-                            }}
-                            animate={{
-                              x: Math.cos((i * Math.PI * 2) / 12) * 100,
-                              y: Math.sin((i * Math.PI * 2) / 12) * 100,
-                              opacity: [0, 1, 0],
-                              scale: [0, 1, 0],
-                            }}
-                            transition={{
-                              duration: 1.5,
-                              repeat: Infinity,
-                              delay: i * 0.1,
-                            }}
-                          />
-                        ))}
-                      </>
-                    )}
-                  </div>
-
-                  {/* Info Section */}
-                  <div className="p-6 space-y-3 relative z-10">
-                    <h3 
-                      className="text-[18px] font-bold"
-                      style={{ color: soldier.color }}
-                    >
-                      {soldier.name}
-                    </h3>
-                    <p className="text-[14px] text-[#F5F7FA] font-medium">
-                      {soldier.title}
-                    </p>
-                    <p className="text-[13px] text-[#9BA6B2] leading-relaxed">
-                      {soldier.description}
-                    </p>
-                  </div>
-
-                  {/* Bottom glow bar */}
-                  <motion.div
-                    className="absolute bottom-0 left-0 right-0 h-1"
-                    style={{
-                      background: `linear-gradient(90deg, ${soldier.color}, ${soldier.accentColor})`,
-                    }}
-                    initial={{ scaleX: 0 }}
-                    whileInView={{ scaleX: 1 }}
-                    viewport={{ once: true }}
-                    transition={{ delay: index * 0.15 + 0.6, duration: 0.8 }}
-                  />
-
-                  {/* Hover glow effect */}
-                  <div 
-                    className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none rounded-2xl"
-                    style={{
-                      background: `radial-gradient(circle at center, ${soldier.color}20, transparent 70%)`,
-                    }}
-                  />
-                </div>
-
-                {/* Floating lightning effect */}
-                <motion.div
-                  className="absolute inset-0 pointer-events-none"
-                  initial={{ opacity: 0 }}
-                  whileInView={{ opacity: 1 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: index * 0.15 + 0.8 }}
-                >
-                  {[0, 1, 2].map((i) => (
-                    <motion.div
-                      key={i}
-                      className="absolute w-px h-8 rounded-full"
-                      style={{
-                        background: `linear-gradient(to bottom, ${soldier.color}, transparent)`,
-                        left: `${30 + i * 20}%`,
-                        top: '10%',
-                      }}
-                      animate={{
-                        y: [0, 280],
-                        opacity: [0, 1, 0],
-                      }}
-                      transition={{
-                        duration: 2,
-                        repeat: Infinity,
-                        delay: i * 0.4 + Math.random() * 2,
-                        ease: 'linear',
-                      }}
-                    />
-                  ))}
-                </motion.div>
-              </motion.div>
+                soldier={soldier}
+                selected={selectedSoldier === soldier.id}
+                onSelect={() => setSelectedSoldier(soldier.id)}
+                claimDelay={claimDelay}
+                onRisen={onRisen}
+                reducedMotion={reducedMotion}
+              />
             ))}
           </div>
 
-          {/* Summoned count */}
+          {/* Summoned count: goes up as each soldier stands */}
           <motion.div
             className="text-center mt-16"
             initial={{ opacity: 0 }}
             whileInView={{ opacity: 1 }}
             viewport={{ once: true }}
-            transition={{ delay: 1.2 }}
+            transition={{ delay: 0.4 }}
           >
             <p className="text-[#3BA4FF] text-sm tracking-wider">
-              SOLDIERS SUMMONED: <span className="font-bold text-[#00E0FF]">5 / 5</span>
+              SOLDIERS SUMMONED:{' '}
+              <motion.span
+                key={risen}
+                className="inline-block font-bold text-[#00E0FF]"
+                initial={reducedMotion || risen === 0 ? false : { scale: 1.5, textShadow: '0 0 12px #00E0FF' }}
+                animate={{ scale: 1, textShadow: '0 0 0px #00E0FF' }}
+                transition={{ duration: 0.4 }}
+              >
+                {risen} / {shadowArmy.length}
+              </motion.span>
             </p>
           </motion.div>
         </div>

@@ -7,12 +7,16 @@ import ariseWordImage from '@/assets/arise-word-summon-shadow-army.webp';
 import ariseAudioUrl from '@/assets/audio/arise-solo-leveling.mp3';
 import { ErrorBoundary } from './ErrorBoundary';
 import { hasSeenIntro } from './dragon/introMemory';
+import { HERO } from './dragon/hero';
 import type { IgrisCall } from './dragon/DragonScene';
 import { containedImageRect } from './dragon/imageRect';
 import {
   SUMMON_VIDEO,
+  SUMMON_VIDEO_SOURCES,
   placeSummonVideo,
+  sparesData,
   summonVideoAllowed,
+  summonVideoSource,
   textRightEdge,
   videoClearsText,
   type VideoBox,
@@ -74,6 +78,14 @@ export function HeroSection() {
   const [sceneSummoned, setSceneSummoned] = useState(false);
   // Igris rises at ARISE: in the video when it plays, else in the live scene.
   const [igris, setIgris] = useState<IgrisCall>('down');
+  // Summon is charged while it is pointed at (on a touch screen, that is while a finger holds it
+  // down) or focused: the scene gathers itself for the summon (HERO.charge).
+  const [pointing, setPointing] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const charging = (pointing || focused) && !summoned;
+  // The video downloaded ahead of the click (preloadVideo), and the address it is played from.
+  const videoDownload = useRef<{ controller: AbortController; done: boolean } | null>(null);
+  const videoBlobUrl = useRef<string | null>(null);
   const timers = useRef<number[]>([]);
 
   useEffect(() => {
@@ -106,12 +118,12 @@ export function HeroSection() {
 
   // The video plays only where its empty left part clears the text; on narrower screens its
   // lightning and wings would run behind the headline, so the live summon plays there instead.
-  const videoFits = (box: VideoBox | null): box is VideoBox => {
+  const videoFits = useCallback((box: VideoBox | null): box is VideoBox => {
     const section = sectionRef.current;
     const text = textColumnRef.current;
     if (!box || !section || !text || !summonVideoAllowed()) return false;
     return videoClearsText(box, textRightEdge(text) - section.getBoundingClientRect().left);
-  };
+  }, []);
 
   useEffect(() => {
     if (videoPhase === 'off') return;
@@ -123,14 +135,75 @@ export function HeroSection() {
     return () => window.removeEventListener('resize', onResize);
   }, [videoPhase, currentVideoBox]);
 
-  // Start the download once the visitor reaches for the button, so it is ready by the click.
-  const warmVideo = () => {
+  // Download the video before the click, so that it starts at once: fetched from the click alone
+  // it rarely starts within SUMMON_VIDEO.startWithinMs, and touch screens have no hover to start it
+  // earlier. It is fetched whole into memory rather than left to the element's `preload`, which
+  // Safari on iPad does not act on before play(). Only where it would play, and not where the
+  // browser asks to spare data; if the fetch fails, the element downloads it itself.
+  const preloadVideo = useCallback(() => {
     const video = videoRef.current;
-    if (video && video.preload !== 'auto' && videoFits(currentVideoBox())) {
+    if (!video || videoDownload.current || sparesData() || !videoFits(currentVideoBox())) return;
+    const source = summonVideoSource(video);
+    if (!source) return;
+    const download = { controller: new AbortController(), done: false };
+    videoDownload.current = download;
+    const { signal } = download.controller;
+    void (async () => {
+      let url: string | null = null;
+      try {
+        const response = await fetch(source.src, { signal });
+        if (!response.ok) throw new Error(`${response.status} ${source.src}`);
+        // Safari goes by the blob's type to open it.
+        const blob = new Blob([await response.blob()], { type: source.type.split(';')[0] });
+        url = URL.createObjectURL(blob);
+      } catch {
+        if (signal.aborted) return;
+      }
+      download.done = true;
+      if (url) {
+        videoBlobUrl.current = url;
+        video.src = url;
+      }
       video.preload = 'auto';
       video.load();
+    })();
+  }, [currentVideoBox, videoFits]);
+
+  // That download starts once the live scene is drawn (its own files come first) and the browser
+  // is idle. Where the layout keeps the video out, it is tried again after each resize (a tablet
+  // turned to landscape).
+  useEffect(() => {
+    if (!videoEnabled || !characterInScene || summoned) return;
+    let resizeTimer = 0;
+    function attempt() {
+      preloadVideo();
+      if (videoDownload.current) window.removeEventListener('resize', onResize);
     }
-  };
+    function onResize() {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(attempt, 250);
+    }
+    window.addEventListener('resize', onResize);
+    // Safari has no requestIdleCallback.
+    const hasIdle = typeof window.requestIdleCallback === 'function';
+    const idle = hasIdle
+      ? window.requestIdleCallback(attempt, { timeout: SUMMON_VIDEO.preloadWithinMs })
+      : window.setTimeout(attempt, 1000);
+    return () => {
+      if (hasIdle) window.cancelIdleCallback(idle);
+      else window.clearTimeout(idle);
+      window.clearTimeout(resizeTimer);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [videoEnabled, characterInScene, summoned, preloadVideo]);
+
+  useEffect(
+    () => () => {
+      videoDownload.current?.controller.abort();
+      if (videoBlobUrl.current) URL.revokeObjectURL(videoBlobUrl.current);
+    },
+    []
+  );
 
   // The shout, and the ARISE word when "arise" is spoken. It starts with whichever summon is
   // seen: at the click for the live one, or when the video actually starts playing.
@@ -241,6 +314,11 @@ export function HeroSection() {
     setSummoned(true);
     setShowArise(false);
 
+    // A download still under way is dropped: the element streams the file instead, which starts
+    // sooner than the rest of the download would arrive.
+    const download = videoDownload.current;
+    if (download && !download.done) download.controller.abort();
+
     const video = videoRef.current;
     const box = currentVideoBox();
     if (video && videoFits(box)) {
@@ -274,6 +352,7 @@ export function HeroSection() {
               summoned={sceneSummoned}
               actorsHidden={actorsHidden}
               igris={igris}
+              charging={charging}
               characterImg={characterRef}
               textColumn={textColumnRef}
               onCharacterReady={() => setCharacterInScene(true)}
@@ -305,9 +384,10 @@ export function HeroSection() {
           onEnded={endVideo}
           onError={endVideo}
         >
-          {/* Safari takes the HEVC (it plays QuickTime); the others report no support for it and take the VP9. */}
-          <source src={SUMMON_VIDEO.hevc} type='video/quicktime; codecs="hvc1"' />
-          <source src={SUMMON_VIDEO.webm} type='video/webm; codecs="vp9"' />
+          {/* Streamed from these unless preloadVideo has fetched one already (it then sets src). */}
+          {SUMMON_VIDEO_SOURCES.map(({ src, type }) => (
+            <source key={src} src={src} type={type} />
+          ))}
         </video>
       )}
 
@@ -427,23 +507,34 @@ export function HeroSection() {
               transition={{ duration: 0.6, delay: 0.5 }}
             >
               <motion.div className="group relative w-full sm:w-auto">
-                {/* Hover glow - behind button so it rings around edges, hidden when summoned */}
+                {/* Charge glow - behind button so it rings around edges, building with the scene's charge; hidden when summoned */}
                 {!summoned && (
                   <div
-                    className="absolute -inset-2 z-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300 shadow-[0_0_30px_rgba(59,164,255,0.6)] pointer-events-none"
+                    className="absolute -inset-2 z-0 rounded-2xl shadow-[0_0_30px_rgba(59,164,255,0.6)] pointer-events-none"
+                    style={{
+                      opacity: charging ? 1 : 0,
+                      transition: `opacity ${(charging ? HERO.charge.riseS : HERO.charge.fallS) * 1000}ms ease`,
+                    }}
                     aria-hidden
                   />
                 )}
                 <motion.button
                   type="button"
                   onClick={handleSummonClick}
-                  onPointerEnter={warmVideo}
-                  onPointerDown={warmVideo}
-                  onFocus={warmVideo}
+                  onPointerEnter={() => {
+                    setPointing(true);
+                    preloadVideo();
+                  }}
+                  onPointerLeave={() => setPointing(false)}
+                  onFocus={() => {
+                    setFocused(true);
+                    preloadVideo();
+                  }}
+                  onBlur={() => setFocused(false)}
                   aria-label={summoned ? 'Skills summoned' : 'Summon skills and scroll to skills section'}
                   disabled={summoned}
                   whileTap={summoned ? undefined : { scale: 0.97 }}
-                  className={`relative w-full sm:w-auto min-h-[44px] px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl font-medium overflow-hidden touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3BA4FF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0F1F] transition-all duration-300 ${
+                  className={`relative w-full sm:w-auto min-h-[44px] px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl font-medium overflow-hidden touch-manipulation select-none [-webkit-touch-callout:none] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3BA4FF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0F1F] transition-all duration-300 ${
                     summoned
                       ? 'bg-[#3BA4FF]/40 text-white/90 cursor-default'
                       : 'bg-gradient-to-r from-[#3BA4FF] to-[#00E0FF] text-white hover:shadow-[0_0_30px_rgba(59,164,255,0.5)] cursor-pointer'

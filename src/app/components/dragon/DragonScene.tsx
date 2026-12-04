@@ -17,6 +17,7 @@ import { Ground, ImpactBurst, type StageRef } from './Ground';
 import { Mist } from './Mist';
 import { Character, CHARACTER_MODEL_URL } from './Character';
 import { Igris } from './Igris';
+import { ChargeUp } from './Charge';
 import { createDirector } from './director';
 import { CAMERA_FOV, CAMERA_PITCH, CAMERA_Z, containedImageRect, createBaseCamera, toNdc, type StageLayout } from './layout';
 
@@ -61,6 +62,8 @@ export interface DragonSceneProps {
   /** Igris: not summoned ('down'), rising out of his pool from now on ('rise': the live summon), or
    *  already standing ('up': the summon video played his rise). */
   igris?: IgrisCall;
+  /** Summon is being charged (pointed at, held down or focused): the scene gathers itself (HERO.charge). */
+  charging?: boolean;
 }
 
 export type IgrisCall = 'down' | 'rise' | 'up';
@@ -95,6 +98,7 @@ export default function DragonScene({
   onIntroEnd,
   actorsHidden = false,
   igris = 'down',
+  charging = false,
 }: DragonSceneProps) {
   const director = useMemo(() => {
     const d = createDirector();
@@ -124,6 +128,14 @@ export default function DragonScene({
     else if (igris === 'up') director.igrisAt = -Infinity;
     else if (director.igrisAt === null) director.igrisAt = director.time;
   }, [igris, director]);
+
+  useEffect(() => {
+    director.charging = charging;
+  }, [charging, director]);
+
+  useEffect(() => {
+    if (summoned && director.summonAt === null) director.summonAt = director.time;
+  }, [summoned, director]);
 
   useEffect(() => {
     const el = wrapper.current;
@@ -219,6 +231,8 @@ export default function DragonScene({
           ) : (
             <StageOnly director={director} stage={stage} layout={layout} baseCamera={baseCamera} onIntroEnd={onIntroEnd} />
           )}
+          {/* After the dragon (or StageOnly): it adds its flickers to the flash they set. */}
+          <ChargeUp director={director} reducedMotion={reducedMotion} />
           {/* His own Suspense: the storm does not wait for his model, and his poster shows until it is in. */}
           <Suspense fallback={null}>
             <group visible={!actorsHidden}>

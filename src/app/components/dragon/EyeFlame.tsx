@@ -207,12 +207,14 @@ export function EyeFlame({ director, reducedMotion, arise }: EyeFlameProps) {
   useFrame((_, delta) => {
     if (!reducedMotion) time.current += Math.min(delta, 0.1);
     const t = time.current;
-    // The flare of ARISE: up with the hand, held while it is open, gone as it comes down.
+    // The flare of ARISE: up with the hand, held while it is open, gone as it comes down. Most of
+    // the way there while Summon is charged.
     let flare = 0;
     if (arise && arise.isRunning()) {
       const s = arise.time;
       flare = THREE.MathUtils.smoothstep(s, 0.55, 1.0) * (1 - THREE.MathUtils.smoothstep(s, 2.7, 3.6));
     }
+    flare = Math.max(flare, director.charge * HERO.charge.eyes);
     const flicker = reducedMotion ? 1 : 0.92 + 0.08 * Math.sin(t * 17) * Math.sin(t * 7.3);
     const glow = E.intensity * flicker * (1 + flare * E.flare + director.flash * 0.3);
     left.uniforms.uIntensity.value = glow;

@@ -141,6 +141,27 @@ export function ambientFlash(t: number, min = 1, max = 3, doubleChance = 0.25): 
   return { amount, seed };
 }
 
+/**
+ * The faint lightning while Summon is charged: a strike every `every` seconds (a range), each of
+ * its own strength, all scaled by `charge` (0..1). Unlike the storm's own, it runs from time 0.
+ */
+export function chargeFlicker(t: number, charge: number, every: readonly [number, number]): { amount: number; seed: number } {
+  if (charge <= 0) return { amount: 0, seed: 0 };
+  const window = (every[0] + every[1]) / 2;
+  const jitter = (every[1] - every[0]) / 2;
+  const now = Math.floor(t / window);
+  let amount = 0;
+  let seed = 0;
+  for (let k = now - 1; k <= now; k++) {
+    const f = flashEnvelope(t, k * window + hash(k + 101) * jitter) * (0.4 + 0.6 * hash(k + 131));
+    if (f > amount) {
+      amount = f;
+      seed = k;
+    }
+  }
+  return { amount: amount * charge, seed };
+}
+
 /** How the wing clips are mixed over the entrance (weights sum to 1). */
 export function wingWeights(t: number, reducedMotion: boolean): { flap: number; flare: number; stand: number } {
   if (reducedMotion) return { flap: 0, flare: 0, stand: 1 };

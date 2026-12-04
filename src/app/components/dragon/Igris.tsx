@@ -18,6 +18,7 @@ import { UV_VERT } from './glsl';
 export const IGRIS_MODEL_URL = `${import.meta.env.BASE_URL}models/igris.glb?v=1`;
 
 const I = HERO.igris;
+const CHARGE = HERO.charge;
 const EYE_COLOR = new THREE.Color(I.eyes.color);
 const POOL_COLOR = new THREE.Color(I.pool.color);
 
@@ -242,7 +243,8 @@ interface IgrisProps {
  * in the character's plane), then pushed back along the camera's ray to his own depth and scaled to
  * match, so the character hides his sword and cape. Where that would put him over the text column
  * (narrower screens, where the video is not played) or off the screen (phones), he moves in behind
- * the character instead. He is not drawn until summoned (director.igrisAt).
+ * the character instead. He is not drawn until summoned (director.igrisAt); before that, only his
+ * pool shows, dimly, while Summon is charged (director.charge).
  */
 export function Igris({ director, stage, layout, baseCamera, reducedMotion }: IgrisProps) {
   const root = useRef<THREE.Group>(null);
@@ -397,10 +399,14 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion }: Ig
     const g = root.current;
     const s = stage.current;
     if (!g) return;
+    if (!s || !body) {
+      g.visible = false;
+      return;
+    }
     const at = director.igrisAt;
-    g.visible = Boolean(s && body && at !== null);
-    if (!s || !body || at === null || !g.visible) return;
+    const charge = reducedMotion ? 0 : director.charge;
 
+    // He is placed even before he is summoned: his pool shows while Summon is charged.
     // Where the summon video leaves him: his feet seen in the character's plane...
     const P = I.place;
     fitPosterFrame(s, baseCamera, frame);
@@ -423,9 +429,12 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion }: Ig
     g.quaternion.copy(frame.quaternion).multiply(_yaw);
     const scale = frame.scale * P.scale * k;
     g.scale.setScalar(scale);
+    g.visible = at !== null || charge > 0.001;
+    if (!g.visible) return;
 
     // The rise: in reduced motion he is simply there from ARISE on, without the pool or the smoke.
-    let t = director.time - at;
+    // Not summoned yet (only the charge's pool shows): as before the rise, with the particles unborn.
+    let t = at === null ? -10 : director.time - at;
     if (reducedMotion) t = t >= IGRIS_RISE.rise[0] ? Infinity : -1;
     const r = igrisRise(t);
     const sink = r.sink * space.height * 1.03;
@@ -434,8 +443,11 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion }: Ig
     material.uniforms.uFlash.value = director.flash;
     outline.uniforms.uThickness.value = I.outline * space.height * scale;
     body.visible = r.sink < 1;
-    pool.uniforms.uStrength.value = r.pool;
-    poolMesh.current?.scale.set(I.pool.radius * r.poolSize, 1, I.pool.radius * r.poolSize);
+    // The charge's glow hands over to the rise's as the summon starts.
+    const pulse = 0.85 + 0.15 * Math.sin(director.time * 4);
+    pool.uniforms.uStrength.value = Math.max(r.pool, charge * CHARGE.pool * pulse);
+    const poolSize = Math.max(r.poolSize, charge * CHARGE.poolSize);
+    poolMesh.current?.scale.set(I.pool.radius * poolSize, 1, I.pool.radius * poolSize);
 
     const proj = gl.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(baseCamera.fov / 2)));
     for (const m of [smoke.material, motes.material]) {
