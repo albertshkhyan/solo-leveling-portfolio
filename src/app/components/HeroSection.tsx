@@ -1,12 +1,21 @@
 import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles, Zap, Check } from 'lucide-react';
-import { Suspense, lazy, useMemo, useState, useEffect, useRef } from 'react';
+import { Suspense, lazy, useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import { useScrollToSection } from '@/hooks/useScrollToSection';
 import characterImage from '@/assets/jinwoo-poster.webp';
 import ariseWordImage from '@/assets/arise-word-summon-shadow-army.webp';
 import ariseAudioUrl from '@/assets/audio/arise-solo-leveling.mp3';
 import { ErrorBoundary } from './ErrorBoundary';
 import { hasSeenIntro } from './dragon/introMemory';
+import { containedImageRect } from './dragon/imageRect';
+import {
+  SUMMON_VIDEO,
+  placeSummonVideo,
+  summonVideoAllowed,
+  textRightEdge,
+  videoClearsText,
+  type VideoBox,
+} from './summonVideo';
 
 // three.js stays out of the main bundle, but its download starts as soon as this module
 // is evaluated (app boot) rather than when React first renders the hero.
@@ -26,7 +35,15 @@ const EYEBROW_LABELS = [
   'Mobile Engineer',
 ] as const;
 const ARISE_AUDIO_TIMESTAMP_S = 1; // When "arise" is spoken - adjust after listening
+// If the audio is slow to start or does not play, the ARISE word still comes, this much later.
+const ARISE_WORD_LATEST_MS = 400;
+// The page moves on to the skills this long after the live scene's summon starts (at the click,
+// or once the summon video has played), so the dragon is seen turning into a shadow first.
 const SCROLL_AFTER_MS = 3000;
+// The summon video's top edge fades in, so lightning entering from above has no hard line.
+const VIDEO_TOP_FADE = 'linear-gradient(to bottom, transparent 0%, #000 6%)';
+
+type VideoPhase = 'off' | 'starting' | 'on' | 'ending';
 
 export function HeroSection() {
   const scrollToSection = useScrollToSection();
@@ -44,6 +61,17 @@ export function HeroSection() {
   // The dragon's entrance: skippable while it plays, and not replayed on return visits.
   const [introPlaying, setIntroPlaying] = useState(() => !hasSeenIntro());
   const [skipIntro, setSkipIntro] = useState(false);
+  // The summon video: played over the live storm on wide screens, with the live dragon and
+  // character hidden under it; the live scene's own summon follows once it has played.
+  const sectionRef = useRef<HTMLElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoEnabled] = useState(summonVideoAllowed);
+  const [videoBox, setVideoBox] = useState<VideoBox | null>(null);
+  const [videoPhase, setVideoPhase] = useState<VideoPhase>('off');
+  const videoPhaseRef = useRef<VideoPhase>('off');
+  const [actorsHidden, setActorsHidden] = useState(false);
+  const [sceneSummoned, setSceneSummoned] = useState(false);
+  const timers = useRef<number[]>([]);
 
   useEffect(() => {
     if (!introPlaying) return;
@@ -53,6 +81,116 @@ export function HeroSection() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [introPlaying]);
+
+  const later = useCallback((fn: () => void, ms: number) => {
+    timers.current.push(window.setTimeout(fn, ms));
+  }, []);
+  useEffect(() => () => timers.current.forEach((t) => clearTimeout(t)), []);
+
+  const setPhase = useCallback((phase: VideoPhase) => {
+    videoPhaseRef.current = phase;
+    setVideoPhase(phase);
+  }, []);
+
+  // Where the video lies for the current layout: its character on the live one (both fit the
+  // poster's window). Null before the poster has loaded.
+  const currentVideoBox = useCallback((): VideoBox | null => {
+    const img = characterRef.current;
+    const section = sectionRef.current;
+    if (!img?.naturalWidth || !section) return null;
+    return placeSummonVideo(containedImageRect(img), section.getBoundingClientRect());
+  }, []);
+
+  // The video plays only where its empty left part clears the text; on narrower screens its
+  // lightning and wings would run behind the headline, so the live summon plays there instead.
+  const videoFits = (box: VideoBox | null): box is VideoBox => {
+    const section = sectionRef.current;
+    const text = textColumnRef.current;
+    if (!box || !section || !text || !summonVideoAllowed()) return false;
+    return videoClearsText(box, textRightEdge(text) - section.getBoundingClientRect().left);
+  };
+
+  useEffect(() => {
+    if (videoPhase === 'off') return;
+    const onResize = () => {
+      const box = currentVideoBox();
+      if (box) setVideoBox(box);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [videoPhase, currentVideoBox]);
+
+  // Start the download once the visitor reaches for the button, so it is ready by the click.
+  const warmVideo = () => {
+    const video = videoRef.current;
+    if (video && video.preload !== 'auto' && videoFits(currentVideoBox())) {
+      video.preload = 'auto';
+      video.load();
+    }
+  };
+
+  // The shout, and the ARISE word when "arise" is spoken. It starts with whichever summon is
+  // seen: at the click for the live one, or when the video actually starts playing.
+  const startShout = () => {
+    later(() => setShowArise(true), ARISE_AUDIO_TIMESTAMP_S * 1000 + ARISE_WORD_LATEST_MS);
+    const audio = audioRef.current;
+    if (!audio) return;
+    const onTimeUpdate = () => {
+      if (audio.currentTime >= ARISE_AUDIO_TIMESTAMP_S) {
+        setShowArise(true);
+        audio.removeEventListener('timeupdate', onTimeUpdate);
+      }
+    };
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.currentTime = 0;
+    audio.play().catch(() => {});
+  };
+
+  // Safari lets an element play sound only once it has been started from a click. The shout now
+  // waits for the video, so start and stop it within the click to let it play later.
+  const unlockShout = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.play().catch(() => {});
+    audio.pause();
+  };
+
+  // The live scene's summon (the dragon roars and turns into a shadow), then on to the skills.
+  const summonLive = () => {
+    setSceneSummoned(true);
+    later(() => document.getElementById('skills')?.scrollIntoView({ behavior: 'smooth' }), SCROLL_AFTER_MS);
+  };
+
+  const onVideoPlaying = () => {
+    if (videoPhaseRef.current !== 'starting') return;
+    setPhase('on');
+    startShout();
+    // The live actors go once the video covers them, unless it has already ended by then.
+    later(() => {
+      if (videoPhaseRef.current === 'on') setActorsHidden(true);
+    }, SUMMON_VIDEO.fadeMs);
+    // If it stalls and never ends, it is cut, so the live actors are never left hidden.
+    const video = videoRef.current;
+    const lengthS = video && Number.isFinite(video.duration) ? video.duration : SUMMON_VIDEO.durationS;
+    later(() => {
+      if (videoPhaseRef.current !== 'on') return;
+      videoRef.current?.pause();
+      endVideo();
+    }, lengthS * 1000 + SUMMON_VIDEO.stallGraceMs);
+  };
+
+  // Played (or failed, or too slow to start, or stalled): the live actors come back as the video
+  // fades away, and the live scene plays its own summon.
+  const endVideo = () => {
+    const phase = videoPhaseRef.current;
+    if (phase === 'off' || phase === 'ending') return;
+    // It never started: the shout goes with the live summon instead.
+    if (phase === 'starting') startShout();
+    setActorsHidden(false);
+    summonLive();
+    setPhase('ending');
+    later(() => setPhase('off'), SUMMON_VIDEO.fadeMs);
+  };
 
   useEffect(() => {
     audioRef.current = new Audio(ariseAudioUrl);
@@ -95,32 +233,30 @@ export function HeroSection() {
 
   const handleSummonClick = () => {
     setRippleKey((k) => k + 1);
-    const audio = audioRef.current;
-    if (audio) {
-      audio.currentTime = 0;
-      audio.play().catch(() => {});
-    }
     setSummoned(true);
     setShowArise(false);
 
-    const onTimeUpdate = () => {
-      if (audio && audio.currentTime >= ARISE_AUDIO_TIMESTAMP_S) {
-        setShowArise(true);
-        audio.removeEventListener('timeupdate', onTimeUpdate);
-      }
-    };
-    audio?.addEventListener('timeupdate', onTimeUpdate);
-
-    setTimeout(() => {
-      const skillsSection = document.getElementById('skills');
-      if (skillsSection) {
-        skillsSection.scrollIntoView({ behavior: 'smooth' });
-      }
-    }, SCROLL_AFTER_MS);
+    const video = videoRef.current;
+    const box = currentVideoBox();
+    if (video && videoFits(box)) {
+      setVideoBox(box);
+      unlockShout();
+      setPhase('starting');
+      video.currentTime = 0;
+      video.play().catch(endVideo);
+      later(() => {
+        if (videoPhaseRef.current !== 'starting') return;
+        video.pause();
+        endVideo();
+      }, SUMMON_VIDEO.startWithinMs);
+    } else {
+      startShout();
+      summonLive();
+    }
   };
 
   return (
-    <section className="relative min-h-screen min-h-[100dvh] flex flex-col md:flex-row md:items-center overflow-hidden pt-16 sm:pt-20 pb-4 md:pb-0">
+    <section ref={sectionRef} className="relative min-h-screen min-h-[100dvh] flex flex-col md:flex-row md:items-center overflow-hidden pt-16 sm:pt-20 pb-4 md:pb-0">
       {/* Background glow effects */}
       <div className="absolute top-1/4 right-1/4 w-96 h-96 bg-[#3BA4FF]/20 rounded-full blur-[120px]" />
       <div className="absolute bottom-1/4 left-1/4 w-96 h-96 bg-[#00E0FF]/20 rounded-full blur-[120px]" />
@@ -130,7 +266,8 @@ export function HeroSection() {
         <ErrorBoundary fallback={null}>
           <Suspense fallback={null}>
             <DragonScene
-              summoned={summoned}
+              summoned={sceneSummoned}
+              actorsHidden={actorsHidden}
               characterImg={characterRef}
               textColumn={textColumnRef}
               onCharacterReady={() => setCharacterInScene(true)}
@@ -140,6 +277,33 @@ export function HeroSection() {
           </Suspense>
         </ErrorBoundary>
       </div>
+
+      {/* The summon, pre-rendered with alpha over the live storm (see summonVideo.ts) */}
+      {videoEnabled && (
+        <video
+          ref={videoRef}
+          className="absolute z-[1] max-w-none pointer-events-none"
+          style={{
+            ...(videoBox ?? { left: 0, top: 0, width: '100%', height: '100%' }),
+            opacity: videoPhase === 'on' ? 1 : 0,
+            visibility: videoPhase === 'off' ? 'hidden' : 'visible',
+            transition: `opacity ${SUMMON_VIDEO.fadeMs}ms ease`,
+            maskImage: VIDEO_TOP_FADE,
+            WebkitMaskImage: VIDEO_TOP_FADE,
+          }}
+          muted
+          playsInline
+          preload="none"
+          aria-hidden="true"
+          onPlaying={onVideoPlaying}
+          onEnded={endVideo}
+          onError={endVideo}
+        >
+          {/* Safari takes the HEVC (it plays QuickTime); the others report no support for it and take the VP9. */}
+          <source src={SUMMON_VIDEO.hevc} type='video/quicktime; codecs="hvc1"' />
+          <source src={SUMMON_VIDEO.webm} type='video/webm; codecs="vp9"' />
+        </video>
+      )}
 
       {characterInScene && introPlaying && !skipIntro && (
         <button
@@ -267,6 +431,9 @@ export function HeroSection() {
                 <motion.button
                   type="button"
                   onClick={handleSummonClick}
+                  onPointerEnter={warmVideo}
+                  onPointerDown={warmVideo}
+                  onFocus={warmVideo}
                   aria-label={summoned ? 'Skills summoned' : 'Summon skills and scroll to skills section'}
                   disabled={summoned}
                   whileTap={summoned ? undefined : { scale: 0.97 }}
@@ -368,7 +535,13 @@ export function HeroSection() {
                 src={characterImage}
                 alt="Sung Jinwoo"
                 className="relative z-[2] w-auto max-h-full object-contain object-bottom drop-shadow-[0_0_40px_rgba(59,164,255,0.6)] block"
-                style={{ imageRendering: 'crisp-edges', display: 'block', opacity: characterInScene ? 0 : 1 }}
+                style={{
+                  imageRendering: 'crisp-edges',
+                  display: 'block',
+                  // Hidden once the video has faded in over it, not at the click (the video may
+                  // take a moment to start), and back as the video fades out.
+                  opacity: characterInScene || actorsHidden ? 0 : 1,
+                }}
               />
 
               {/* Floating particles around character */}

@@ -22,16 +22,7 @@ export function createBaseCamera(aspect: number): THREE.PerspectiveCamera {
   return cam;
 }
 
-/** Pixel rect of the *visible* image inside an <img> using object-contain + object-bottom. */
-export function containedImageRect(img: HTMLImageElement): DOMRect {
-  const box = img.getBoundingClientRect();
-  const aspect = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : box.width / box.height;
-  let w = box.width;
-  let h = box.height;
-  if (w / h > aspect) w = h * aspect;
-  else h = w / aspect;
-  return new DOMRect(box.left + (box.width - w) / 2, box.bottom - h, w, h);
-}
+export { containedImageRect } from './imageRect';
 
 export interface ScreenRect {
   /** Normalised device coordinates of the rect edges (-1..1, y up). */
