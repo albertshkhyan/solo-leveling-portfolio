@@ -96,6 +96,44 @@ the live model (light, shadow tint, sheen, rim, outline) is set in `HERO.charact
 The model has no skeleton, so the website's `idle` and `arise` clips do not play; `Character.tsx`
 still plays them from a model that has them.
 
+# Igris (the shadow knight who rises at ARISE)
+
+`igris.py` builds `public/models/igris.glb` from "Azure Dreadknight", a textured model generated with
+Meshy AI (see `ATTRIBUTIONS.md`): one fused mesh of 1.45M triangles with a base colour, normal and
+roughness texture, no rig. It runs the same steps as `wanderer.py` (weld, drop crumbs, ink the creases,
+reduce to `TARGET_FACES`, keep only the base colour), but stands him with the point between his soles
+at the origin (his sword and cape sweep out to his left, so the middle of his bounds is not where he
+stands) and scales him by `SCALE`, a head taller than the character.
+
+```bash
+blender -b --factory-startup --python scripts/blender/igris.py -- path/to/dreadknight.glb OUT_DIR review
+npx @gltf-transform/cli resize --width 1024 --height 1024 OUT_DIR/igris.glb OUT_DIR/a.glb
+npx @gltf-transform/cli webp --quality 85 OUT_DIR/a.glb OUT_DIR/b.glb
+npx @gltf-transform/cli meshopt OUT_DIR/b.glb public/models/igris.glb
+```
+
+Copy the `EYES {...}` line it prints into `HERO.igris.eyes.left` / `.right`
+(`src/app/components/dragon/hero.ts`) and into `IGRIS_EYES` in `summon.py` (whose axes are Blender's:
+x, -z, y), and bump `?v=` in `IGRIS_MODEL_URL` (`src/app/components/dragon/Igris.tsx`).
+
+He rises in the summon video: `summon_scene.py` stands him at `IGRIS_LOC` (behind the character, on
+the camera's side), and `summon.py` keys the rise (`IGRIS_*`: the pool, the rise, the smoke and sparks,
+his eyes). After changing either, rebuild and re-render the video (`SUMMON_OUT_DIR` overrides the work
+folder, `~/solo-leveling-summon`):
+
+```bash
+blender -b --factory-startup --python scripts/blender/summon_scene.py -- OUT_DIR
+blender -b --factory-startup OUT_DIR/summon_scene.blend --python scripts/blender/summon.py -- build
+blender -b --factory-startup OUT_DIR/summon.blend --python scripts/blender/summon.py -- render
+cp OUT_DIR/summon.webm OUT_DIR/summon.mov public/video/
+```
+
+`build` checks that he stays out of the left of the frame kept for the page's text, and prints an
+`IGRIS {...}` line: copy it into `HERO.igris.place`. It is where the video leaves him, which is where
+the page stands him once the video has played, and where he rises when the live scene plays the
+summon instead (the timings are the same frames, `IGRIS_RISE` in `choreography.ts`). Bump `?v=` in
+`SUMMON_VIDEO` (`src/app/components/summonVideo.ts`) after a new render.
+
 ## Previous character (no longer shipped)
 
 `jinwoo.py` and `jinwoo_rig.py` built the earlier model from the Sketchfab sculpt "Sung Jinwoo"

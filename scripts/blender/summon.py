@@ -19,6 +19,8 @@ Run it on the scene from scripts/blender/summon_scene.py:
             that no mesh of the rigs crosses into the left LEFT_FREE of the frame, then saves
             OUT_DIR/summon.blend.
   check     prints how far left across the frame each mesh of the rigs reaches (as `build` does).
+            Igris, if the scene has him, rises at ARISE and is counted with the rigs; `build` and
+            `render` print where he stands as IGRIS, for HERO.igris.place on the page.
   preview   renders frames 15, 24, 46, 60 and 120 with the storm sky visible, to OUT_DIR/preview/
             (or the frames given after `preview`; SUMMON_QUICK=1 renders at half size).
   render    renders the PNG sequence (RGBA, transparent) to OUT_DIR/summon/, then encodes
@@ -29,7 +31,7 @@ import numpy as np
 from mathutils import Vector, Matrix, Quaternion, Euler
 
 # ============================================================================= settings
-OUT_DIR = os.path.expanduser('~/solo-leveling-summon')
+OUT_DIR = os.path.expanduser(os.environ.get('SUMMON_OUT_DIR', '~/solo-leveling-summon'))
 FRAME_START, FRAME_END = 1, 120
 
 # --- the rigs and their bones (fill these in from `inspect`)
@@ -101,6 +103,28 @@ RIM_FLASH = 8.0e3               # the strike's red rim light on both characters 
 MOUTH_LIGHT, CHEST_LIGHT = 120.0, 100.0   # the dragon's glow at the roar (W)
 SKY_DIM = 0.6                   # world and cloud brightness during the summon (1 = unchanged)
 BLOOM = (0.8, 0.6, 0.55)        # threshold, strength, size 0-1 (compositor glare, Bloom)
+
+# --- Igris (scripts/blender/igris.py, placed by summon_scene.py), who rises out of a pool of shadow
+# at ARISE and is still standing at the end. Left out if the scene has no object of this name.
+IGRIS = 'Igris'
+IGRIS_POOL = (22, 34)           # the pool spreads at his feet
+IGRIS_RISE = (30, 74)           # he rises out of it (the page shows ARISE at frame 31, 1 s in)
+IGRIS_SETTLE = 12               # frames after the rise for the shadow on him to drain away
+IGRIS_EYES_AT = 70              # his eyes light
+IGRIS_POOL_CLOSE = (86, 110)    # the pool closes again
+IGRIS_POOL_RADIUS = 0.9         # metres (clear of the character's feet)
+IGRIS_POOL_GLOW = 4.0           # its rim
+IGRIS_BAND = 0.45               # metres above the pool's surface that are swallowed in shadow as he rises
+IGRIS_EDGE_GLOW = 6.0           # the line of light where he comes out of the pool
+IGRIS_SMOKE = 48                # dark puffs from the pool
+IGRIS_MOTES = 160               # blue sparks rising from the pool
+IGRIS_RIM = 500.0               # W: the blue light behind him once he is up
+IGRIS_EYE_GLOW = (14.0, 4.0)    # his eyes: the flash, then steady
+# His eye slits, metres from between his feet: igris.py's EYES line (x, y, z there are x, z, -y here).
+IGRIS_EYES = ((0.082, -0.07, 1.759), (0.032, -0.106, 1.759))
+SHADOW_BLUE = (0.044, 0.37, 1.0)    # the page's #3BA4FF (linear)
+SHADOW_VIOLET = (0.2, 0.107, 1.0)   # the page's #7b5cff (linear)
+EYE_BLUE = (0.09, 0.56, 1.0)        # the page's #55c6ff (linear), as the character's eyes
 
 # The site's poster window round the character (HERO.character.frame in src/app/components/dragon/hero.ts):
 # metres from the point between his feet. `render` prints where it falls in the frame, for summonVideo.ts.
@@ -1047,16 +1071,16 @@ def sparks_and_embers(ch, dr, palm_at, cam):
     particle_object('MouthSmoke', P, L, rng.uniform(0.16, 0.34, N), smoke_material(), shape='uv')
 
 
-def smoke_material():
+def smoke_material(name='MouthSmoke', color=(0.05, 0.04, 0.04), density=0.4):
     """Soft dark puffs: thin at the edges, gone with each puff's life and in the left part."""
-    m = bpy.data.materials.new('MouthSmoke')
+    m = bpy.data.materials.new(name)
     m.use_nodes = True
     m.surface_render_method = 'BLENDED'
     nt = m.node_tree
     nt.nodes.clear()
     out = nt.nodes.new('ShaderNodeOutputMaterial')
     dif = nt.nodes.new('ShaderNodeBsdfDiffuse')
-    dif.inputs['Color'].default_value = (0.05, 0.04, 0.04, 1)
+    dif.inputs['Color'].default_value = (*color, 1)
     tr = nt.nodes.new('ShaderNodeBsdfTransparent')
     mix = nt.nodes.new('ShaderNodeMixShader')
     lw = nt.nodes.new('ShaderNodeLayerWeight')
@@ -1075,12 +1099,235 @@ def smoke_material():
                 nt.links.new(v, n.inputs[k])
         return n.outputs[0]
     edge = op('POWER', op('SUBTRACT', 1.0, lw.outputs['Facing']), 2.0)
-    fac = op('MULTIPLY', op('MULTIPLY', op('MULTIPLY', edge, at.outputs['Fac']), 0.4), left_mask(nt))
+    fac = op('MULTIPLY', op('MULTIPLY', op('MULTIPLY', edge, at.outputs['Fac']), density), left_mask(nt))
     nt.links.new(fac, mix.inputs['Fac'])
     nt.links.new(tr.outputs[0], mix.inputs[1])
     nt.links.new(dif.outputs[0], mix.inputs[2])
     nt.links.new(mix.outputs[0], out.inputs['Surface'])
     return m
+
+
+# ----------------------------------------------------------------------------- Igris
+def node_math(nt, kind, a, b=None):
+    """A math node in a shader tree, inputs being sockets or numbers."""
+    n = nt.nodes.new('ShaderNodeMath')
+    n.operation = kind
+    for k, v in enumerate((a, b)):
+        if v is None:
+            continue
+        if isinstance(v, (int, float)):
+            n.inputs[k].default_value = v
+        else:
+            nt.links.new(v, n.inputs[k])
+    return n.outputs[0]
+
+
+def node_ramp(nt, x, a, b):
+    """0 at or below a, 1 at or above b, smoothly between."""
+    mr = nt.nodes.new('ShaderNodeMapRange')
+    mr.interpolation_type = 'SMOOTHSTEP'
+    mr.inputs['From Min'].default_value = a
+    mr.inputs['From Max'].default_value = b
+    nt.links.new(x, mr.inputs['Value'])
+    return mr.outputs['Result']
+
+
+def igris_material(ig):
+    """His own material, plus: nothing below the ground (world z < 0), and while `Swallow` is 1, the
+    IGRIS_BAND above it swallowed in shadow, with a line of light where he comes out of the pool."""
+    for mat in ig.data.materials:
+        nt = mat.node_tree
+        out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output)
+        link = out.inputs['Surface'].links[0]
+        surface = link.from_socket
+        nt.links.remove(link)
+        geo = nt.nodes.new('ShaderNodeNewGeometry')
+        sep = nt.nodes.new('ShaderNodeSeparateXYZ')
+        nt.links.new(geo.outputs['Position'], sep.inputs[0])
+        z = sep.outputs['Z']
+        val = nt.nodes.new('ShaderNodeValue')
+        val.name = val.label = 'Swallow'
+        val.outputs[0].default_value = 1.0
+        swallow = val.outputs[0]
+        black = nt.nodes.new('ShaderNodeEmission')
+        black.inputs['Color'].default_value = (0, 0, 0, 1)
+        dark = nt.nodes.new('ShaderNodeMixShader')
+        nt.links.new(node_math(nt, 'MULTIPLY', node_math(nt, 'SUBTRACT', 1.0, node_ramp(nt, z, 0.0, IGRIS_BAND)), swallow),
+                     dark.inputs['Fac'])
+        nt.links.new(surface, dark.inputs[1])
+        nt.links.new(black.outputs[0], dark.inputs[2])
+        edge = nt.nodes.new('ShaderNodeEmission')
+        edge.inputs['Color'].default_value = (*SHADOW_VIOLET, 1)
+        line = node_math(nt, 'MULTIPLY', node_math(nt, 'SUBTRACT', 1.0, node_ramp(nt, z, 0.0, 0.06)), swallow)
+        nt.links.new(node_math(nt, 'MULTIPLY', line, IGRIS_EDGE_GLOW), edge.inputs['Strength'])
+        add = nt.nodes.new('ShaderNodeAddShader')
+        nt.links.new(dark.outputs[0], add.inputs[0])
+        nt.links.new(edge.outputs[0], add.inputs[1])
+        clip = nt.nodes.new('ShaderNodeMixShader')
+        nt.links.new(node_math(nt, 'GREATER_THAN', z, -0.004), clip.inputs['Fac'])
+        nt.links.new(nt.nodes.new('ShaderNodeBsdfTransparent').outputs[0], clip.inputs[1])
+        nt.links.new(add.outputs[0], clip.inputs[2])
+        nt.links.new(clip.outputs[0], out.inputs['Surface'])
+        r1 = IGRIS_RISE[1]
+        key_socket(swallow, [(FRAME_START, 1.0), (r1, 1.0), (r1 + IGRIS_SETTLE, 0.0)])
+
+
+def igris_pool(at):
+    """A disc of shadow on the ground at his feet, with a violet rim: it spreads before he rises
+    and closes after."""
+    fx = collection('SummonFX')
+    R = IGRIS_POOL_RADIUS
+    pool = new_mesh(bpy.ops.mesh.primitive_plane_add, 'IgrisPool', fx, size=2 * R, location=(at.x, at.y, 0.003))
+    m = bpy.data.materials.new('IgrisPool')
+    m.use_nodes = True
+    m.surface_render_method = 'BLENDED'
+    nt = m.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new('ShaderNodeOutputMaterial')
+    tc = nt.nodes.new('ShaderNodeTexCoord')
+    ln = nt.nodes.new('ShaderNodeVectorMath')
+    ln.operation = 'LENGTH'
+    nt.links.new(tc.outputs['Object'], ln.inputs[0])
+    r = node_math(nt, 'DIVIDE', ln.outputs['Value'], R)
+    val = nt.nodes.new('ShaderNodeValue')
+    val.name = val.label = 'Strength'
+    val.outputs[0].default_value = 0.0
+    strength = node_math(nt, 'MULTIPLY', val.outputs[0], left_mask(nt))
+    core = node_math(nt, 'SUBTRACT', 1.0, node_ramp(nt, r, 0.45, 1.0))
+    ring = node_math(nt, 'MULTIPLY', node_ramp(nt, r, 0.6, 0.85), node_math(nt, 'SUBTRACT', 1.0, node_ramp(nt, r, 0.85, 1.0)))
+    black = nt.nodes.new('ShaderNodeEmission')
+    black.inputs['Color'].default_value = (0, 0, 0, 1)
+    dark = nt.nodes.new('ShaderNodeMixShader')
+    nt.links.new(node_math(nt, 'MULTIPLY', node_math(nt, 'MULTIPLY', core, strength), 0.92), dark.inputs['Fac'])
+    nt.links.new(nt.nodes.new('ShaderNodeBsdfTransparent').outputs[0], dark.inputs[1])
+    nt.links.new(black.outputs[0], dark.inputs[2])
+    glow = nt.nodes.new('ShaderNodeEmission')
+    glow.inputs['Color'].default_value = (*SHADOW_VIOLET, 1)
+    nt.links.new(node_math(nt, 'MULTIPLY', node_math(nt, 'MULTIPLY', ring, strength), IGRIS_POOL_GLOW), glow.inputs['Strength'])
+    add = nt.nodes.new('ShaderNodeAddShader')
+    nt.links.new(dark.outputs[0], add.inputs[0])
+    nt.links.new(glow.outputs[0], add.inputs[1])
+    nt.links.new(add.outputs[0], out.inputs['Surface'])
+    pool.data.materials.append(m)
+    p0, p1 = IGRIS_POOL
+    c0, c1 = IGRIS_POOL_CLOSE
+    key_socket(strength_node(m), [(FRAME_START, 0.0), (p0, 0.0), (p0 + 3, 1.0), (c0, 1.0), (c1, 0.0)])
+    for f, k in [(FRAME_START, 0.05), (p0, 0.05), (p1, 1.0), (c0, 1.0), (c1, 0.35)]:
+        pool.scale = (k, k, 1)
+        pool.keyframe_insert('scale', frame=f)
+    return pool
+
+
+def igris_particles(at):
+    """Dark puffs and blue sparks rising out of the pool while he rises."""
+    rng = np.random.default_rng(SEED + 5)
+    R = IGRIS_POOL_RADIUS
+    r0, r1 = IGRIS_RISE
+    at = np.array(at)
+
+    def on_pool(n, spread):
+        ang = rng.uniform(0, 2 * math.pi, n)
+        rad = np.sqrt(rng.uniform(0, 1, n)) * R * spread
+        return at + np.c_[np.cos(ang) * rad, np.sin(ang) * rad * 0.8, rng.uniform(0.0, 0.08, n)]
+    N = IGRIS_SMOKE
+    vel = np.c_[rng.normal(0, 0.08, N), rng.normal(0, 0.08, N), rng.uniform(0.5, 1.1, N)]
+    P, L = simulate(rng.uniform(r0 - 4, r1 + 8, N), on_pool(N, 0.75), vel, rng.uniform(28, 40, N), 0.6, 0.5, 0.5, rng,
+                    fade_in=6)
+    particle_object('IgrisSmoke', P, L, rng.uniform(0.18, 0.36, N),
+                    smoke_material('IgrisSmoke', (0.02, 0.012, 0.05), 0.55), shape='uv')
+    N = IGRIS_MOTES
+    vel = np.c_[rng.normal(0, 0.15, N), rng.normal(0, 0.15, N), rng.uniform(0.8, 2.2, N)]
+    P, L = simulate(rng.uniform(IGRIS_POOL[0], r1 + 14, N), on_pool(N, 0.9), vel, rng.uniform(18, 34, N), 0.5, 0.8, 1.2,
+                    rng, fade_in=3)
+    particle_object('IgrisMotes', P, L, rng.uniform(0.006, 0.013, N),
+                    mat_effect('IgrisMotes', SHADOW_BLUE, 10.0, per_instance=True))
+
+
+def igris_lights(ig, home):
+    """A blue light behind him that comes up as he rises (on him alone, where light linking is
+    available), and his eyes: two glows and a light that flash on at IGRIS_EYES_AT, then hold."""
+    fx = collection('SummonFX')
+    r0, r1 = IGRIS_RISE
+    rim = link(bpy.data.objects.new('IgrisRim', bpy.data.lights.new('IgrisRim', 'AREA')), fx)
+    rim.data.shape = 'DISK'
+    rim.data.size = 2.5
+    rim.data.color = SHADOW_BLUE
+    rim.location = home + Vector((0.6, 2.2, 2.6))
+    rim.rotation_euler = (home + Vector((0, 0, 1.3)) - rim.location).to_track_quat('-Z', 'Y').to_euler()
+    key_prop(rim.data, 'energy', [(FRAME_START, 0.0), (r0 + 10, 0.0), (r1, IGRIS_RIM), (FRAME_END, IGRIS_RIM)])
+    if hasattr(rim, 'light_linking'):
+        only = bpy.data.collections.new('IgrisOnly')
+        only.objects.link(ig)
+        rim.light_linking.receiver_collection = only
+
+    # The eyes, placed with him standing (at the end), then carried by him.
+    sc = bpy.context.scene
+    sc.frame_set(FRAME_END)
+    M = ig.matrix_world.copy()
+    m = mat_effect('IgrisEyes', EYE_BLUE, 0.0, soft=True)
+    flash, steady = IGRIS_EYE_GLOW
+    e = IGRIS_EYES_AT
+    key_socket(strength_node(m), [(FRAME_START, 0.0), (e - 1, 0.0), (e + 2, flash), (e + 10, steady), (FRAME_END, steady)])
+    eyes = []
+    for i, p in enumerate(IGRIS_EYES):
+        s = new_mesh(bpy.ops.mesh.primitive_uv_sphere_add, f'IgrisEye{i}', fx, radius=0.009, segments=16, ring_count=8,
+                     location=M @ Vector(p))
+        s.data.materials.append(m)
+        eyes.append(s)
+    mid = M @ ((Vector(IGRIS_EYES[0]) + Vector(IGRIS_EYES[1])) / 2 + Vector((0, -0.05, 0)))
+    light = point_light('IgrisEyeLight', fx, EYE_BLUE, mid, 0.03)
+    key_prop(light.data, 'energy', [(FRAME_START, 0.0), (e - 1, 0.0), (e + 2, 4.0), (e + 10, 1.2), (FRAME_END, 1.2)])
+    for o in eyes + [light]:
+        o.parent = ig
+        o.matrix_parent_inverse = M.inverted()
+
+
+def igris_rise():
+    """Igris: under the ground until the rise, then up out of the pool; standing at the end."""
+    ig = bpy.data.objects.get(IGRIS)
+    if ig is None:
+        log('no Igris in the scene: left out')
+        return None
+    sc = bpy.context.scene
+    sc.frame_set(FRAME_START)
+    if ig.animation_data:
+        ig.animation_data_clear()
+    home = ig.location.copy()
+    height = ig.dimensions.z
+    r0, r1 = IGRIS_RISE
+    for f, z in [(FRAME_START, -height * 1.03), (r0, -height * 1.03), (r1, 0.0), (FRAME_END, 0.0)]:
+        ig.location = home + Vector((0, 0, z))
+        ig.keyframe_insert('location', frame=f)
+    for fc in channelbag_of(ig).fcurves:   # slow out of the pool, gathering speed, then settling
+        for kp in fc.keyframe_points:
+            kp.interpolation = 'SINE'
+            kp.easing = 'EASE_IN_OUT'
+    igris_material(ig)
+    igris_pool(home)
+    igris_particles(home)
+    igris_lights(ig, home)
+    sc.frame_set(FRAME_START)
+    return ig
+
+
+def igris_place():
+    """Where Igris stands at the end, as the page places him (HERO.igris.place): his feet seen
+    through the camera on the character's plane (y = 0, the plane of POSTER_WINDOW), in metres; how
+    big a metre of him looks there; and how far behind the character he really is."""
+    ig = bpy.data.objects.get(IGRIS)
+    if ig is None:
+        return
+    sc = bpy.context.scene
+    sc.frame_set(FRAME_END)
+    C = sc.camera.matrix_world.translation.copy()
+    feet = ig.matrix_world.translation.copy()
+
+    def onto(p):
+        return C + (p - C) * ((0.0 - C.y) / (p.y - C.y))
+    f, u = onto(feet), onto(feet + Vector((0, 0, 1)))
+    yaw = math.degrees(ig.rotation_euler.z)
+    log(f'IGRIS (for HERO.igris.place in src/app/components/dragon/hero.ts): '
+        f'{{ x: {f.x:.4f}, y: {f.z:.4f}, scale: {u.z - f.z:.4f}, behind: {feet.y:.3f}, yawDeg: {yaw:.1f} }}')
 
 
 # ----------------------------------------------------------------------------- camera, sky, compositor
@@ -1190,13 +1437,16 @@ def rigs():
 
 
 def left_extent(frames=None):
-    """How far left across the frame (0..1) the rigged meshes (the character and the dragon) reach,
-    over the sequence. The left LEFT_FREE is kept for the page's text, so none may cross it.
-    Returns whether all stay clear."""
+    """How far left across the frame (0..1) the rigged meshes (the character and the dragon) and
+    Igris (what of him is above the ground) reach, over the sequence. The left LEFT_FREE is kept for
+    the page's text, so none may cross it. Returns whether all stay clear."""
     sc = bpy.context.scene
     rigs_ = {bpy.data.objects[CHARACTER_ARMATURE], bpy.data.objects[DRAGON_ARMATURE]}
     meshes = [o for o in sc.objects if o.type == 'MESH' and not o.hide_render
               and any(m.type == 'ARMATURE' and m.object in rigs_ for m in o.modifiers)]
+    igris = bpy.data.objects.get(IGRIS)
+    if igris is not None and not igris.hide_render:
+        meshes.append(igris)
     worst = {}
     for f in frames or range(FRAME_START, FRAME_END + 1):
         sc.frame_set(f)
@@ -1211,7 +1461,10 @@ def left_extent(frames=None):
             co = np.empty(len(me.vertices) * 3, dtype=np.float64)
             me.vertices.foreach_get('co', co)
             ev.to_mesh_clear()
-            h = np.c_[co.reshape(-1, 3), np.ones(len(co) // 3)] @ (view_proj @ np.array(ev.matrix_world)).T
+            w = np.c_[co.reshape(-1, 3), np.ones(len(co) // 3)] @ np.array(ev.matrix_world).T
+            if o is igris:
+                w = w[w[:, 2] >= 0]   # below the ground he is not drawn
+            h = w @ view_proj.T
             h = h[h[:, 3] > 1e-6]
             x, y = (h[:, 0] / h[:, 3] + 1) / 2, (h[:, 1] / h[:, 3] + 1) / 2
             x = x[(y >= 0) & (y <= 1)]   # only what is inside the frame, top to bottom
@@ -1274,6 +1527,7 @@ def build():
     flash_lights(flashes, root.matrix_world.translation)
     dragon_glows(dr)
     sparks_and_embers(ch, dr, palm_at, cam)
+    igris_rise()
     camera_shake(cam)
     sky_keys()
     compositor(flashes)
@@ -1282,6 +1536,7 @@ def build():
     flips = all([ch.check_flips(), dr.check_flips()])
     ok = all([ok, ch.check_end(FRAME_END), dr.check_end(FRAME_END)])   # again, after any fix
     clear = left_extent()
+    igris_place()
     sc.frame_set(FRAME_START)
     path = os.path.join(OUT_DIR, 'summon.blend')
     bpy.ops.wm.save_as_mainfile(filepath=path)
@@ -1332,6 +1587,7 @@ def poster_window():
 def render():
     sc = bpy.context.scene
     poster_window()
+    igris_place()
     set_backdrop(False)
     seq = os.path.join(OUT_DIR, 'summon')
     os.makedirs(seq, exist_ok=True)

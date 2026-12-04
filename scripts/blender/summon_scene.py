@@ -8,6 +8,8 @@ own models, so the video shows exactly what the page shows:
     legs never follow the coat). The website's file is not changed.
   - the dragon, public/models/red-dragon.glb, rig untouched, held in its 'guard' clip pose (the pose
     the page shows once it has landed), placed behind him and to the left.
+  - Igris, public/models/igris.glb (scripts/blender/igris.py), standing behind him on the camera's
+    side, unrigged: summon.py keys his rise out of the ground at ARISE. Left out if the file is missing.
   - the camera, the render settings, a key and a rim light, the world, and a storm-sky backdrop
     (only for previews: the final render has a transparent film and hides it).
 
@@ -23,6 +25,7 @@ from mathutils import Vector, Matrix
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CHARACTER_GLB = os.path.join(REPO, 'public', 'models', 'jinwoo.glb')
 DRAGON_GLB = os.path.join(REPO, 'public', 'models', 'red-dragon.glb')
+IGRIS_GLB = os.path.join(REPO, 'public', 'models', 'igris.glb')
 
 CHARACTER_RIG = 'CharacterRig'
 DRAGON_POSE_CLIP = 'guard'          # the dragon's pose on the page (HERO_POSE.clip)
@@ -32,6 +35,12 @@ DRAGON_POSE_CLIP = 'guard'          # the dragon's pose on the page (HERO_POSE.c
 DRAGON_LOC = (-0.45, 5.5, 0.0)
 DRAGON_SCALE = 3.9                  # about 1.1 x his height on screen, like the page's heightRatio
 DRAGON_YAW_DEG = -25.0              # three-quarter turn, head toward the screen centre (layout.desktop.yawDeg)
+
+# Igris: behind him and toward the camera's side (his right, -X), facing the camera, so his sword and
+# cape sweep in behind his master. The page places him from where this puts him in the frame
+# (summon.py prints it as IGRIS: copy it into HERO.igris.place).
+IGRIS_LOC = (-0.72, 1.0, 0.0)
+IGRIS_YAW_DEG = 0.0                 # + turns him toward his left (the screen's right)
 
 # Camera: about knee height, tilted up, 35 mm, placed so he stands in the right part of the frame
 # and the left ~40 % stays free for the page's text.
@@ -433,6 +442,31 @@ def build_dragon():
     return rig
 
 
+# ----------------------------------------------------------------------------- Igris
+def build_igris():
+    """Igris, as the page has him (no rig): his own textured material, standing at IGRIS_LOC."""
+    if not os.path.exists(IGRIS_GLB):
+        print('NO IGRIS: missing', IGRIS_GLB)
+        return None
+    new = import_glb(IGRIS_GLB)
+    body = next(o for o in new if o.type == 'MESH')
+    for o in new:
+        if o is not body and o.type == 'EMPTY' and not o.children:
+            bpy.data.objects.remove(o)
+    bpy.ops.object.select_all(action='DESELECT')
+    body.select_set(True)
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM')
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)   # the quantisation's scale
+    for o in new:
+        if o is not body and o.name in bpy.data.objects and o.type == 'EMPTY' and not o.children:
+            bpy.data.objects.remove(o)
+    body.name = 'Igris'
+    body.location = IGRIS_LOC
+    body.rotation_euler = (0, 0, math.radians(IGRIS_YAW_DEG))
+    return body
+
+
 # ----------------------------------------------------------------------------- the stage
 def build_stage():
     sc = bpy.context.scene
@@ -581,6 +615,7 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     body, rig = build_character()
     build_dragon()
+    build_igris()
     build_stage()
     if len(args) > 1 and args[1] == 'review':
         review(rig, os.path.join(out, 'rig_review'))

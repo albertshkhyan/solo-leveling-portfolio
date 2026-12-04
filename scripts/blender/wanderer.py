@@ -35,7 +35,7 @@ EYES = {'left': (-0.118, 0.813), 'right': (-0.179, 0.799)}
 
 
 # ----------------------------------------------------------------------------- steps
-def load(path):
+def load(path, name='jinwoo'):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=path)
     meshes = [o for o in bpy.data.objects if o.type == 'MESH']
@@ -50,7 +50,7 @@ def load(path):
     for o in list(bpy.data.objects):
         if o != ob:
             bpy.data.objects.remove(o)
-    ob.name = ob.data.name = 'jinwoo'
+    ob.name = ob.data.name = name
 
     bm = bmesh.new()
     bm.from_mesh(ob.data)
@@ -83,13 +83,13 @@ def load(path):
     return ob
 
 
-def base_colour(ob):
+def base_colour(ob, name='jinwoo'):
     """The base colour image of the imported material, and a material that shows only it."""
     mat = ob.data.materials[0]
     bsdf = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
     link = next(l for l in mat.node_tree.links if l.to_socket == bsdf.inputs['Base Color'])
     image = link.from_node.image
-    image.name = 'jinwoo'
+    image.name = name
     # Only the base colour goes to the web: the cel shader uses neither normals nor roughness maps.
     for name in ('Normal', 'Roughness', 'Metallic'):
         for l in list(mat.node_tree.links):
@@ -127,7 +127,7 @@ def creases(co, no, ed):
     return c / np.maximum(cnt, 1)
 
 
-def ink(ob):
+def ink(ob, amount=INK):
     """COLOR_0: white, darkened in the valleys of the full-resolution mesh, so the folds still read
     as drawn lines under flat cel shading once the mesh has been reduced."""
     me = ob.data
@@ -141,7 +141,7 @@ def ink(ob):
         np.add.at(cnt, ed[:, 0], 1)
         np.add.at(cnt, ed[:, 1], 1)
         curv = 0.5 * curv + 0.5 * s / np.maximum(cnt, 1)
-    shade = 1.0 - INK * np.clip((curv - 0.03) / 0.16, 0, 1)
+    shade = 1.0 - amount * np.clip((curv - 0.03) / 0.16, 0, 1)
     rgba = np.ones((len(co), 4))
     rgba[:, :3] = shade[:, None]
     col = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
@@ -150,9 +150,9 @@ def ink(ob):
     print('INKED', int((shade < 0.9).sum()), 'of', len(co), 'vertices')
 
 
-def reduce(ob):
+def reduce(ob, faces=TARGET_FACES):
     mod = ob.modifiers.new('reduce', 'DECIMATE')
-    mod.ratio = min(1.0, TARGET_FACES / len(ob.data.polygons))
+    mod.ratio = min(1.0, faces / len(ob.data.polygons))
     bpy.context.view_layer.objects.active = ob
     bpy.ops.object.modifier_apply(modifier=mod.name)
     ob.data.validate()   # the collapse can leave a couple of doubled faces
@@ -358,4 +358,5 @@ def main():
     poster(ob, os.path.join(out, 'jinwoo-poster.png'))
 
 
-main()
+if __name__ == '__main__':   # igris.py imports the steps above
+    main()
