@@ -54,6 +54,9 @@ export interface DragonSceneProps {
   skipIntro?: boolean;
   /** Called once the entrance is over (played to the end, skipped, or not played at all). */
   onIntroEnd?: () => void;
+  /** Hides the dragon and the character (and what hangs off them), leaving the storm, while
+   *  something else plays them: the pre-rendered summon video. */
+  actorsHidden?: boolean;
 }
 
 /**
@@ -84,6 +87,7 @@ export default function DragonScene({
   onCharacterReady,
   skipIntro,
   onIntroEnd,
+  actorsHidden = false,
 }: DragonSceneProps) {
   const director = useMemo(() => {
     const d = createDirector();
@@ -185,37 +189,45 @@ export default function DragonScene({
           <Ground director={director} stage={stage} />
           <Mist director={director} stage={stage} count={isNarrow ? 8 : 14} />
           {withDragon ? (
-            <Dragon
-              director={director}
-              summoned={summoned}
-              reducedMotion={reducedMotion}
-              stage={stage}
-              layout={layout}
-              baseCamera={baseCamera}
-              skipIntro={skipIntro}
-              onIntroEnd={onIntroEnd}
-            />
+            <group visible={!actorsHidden}>
+              <Dragon
+                director={director}
+                summoned={summoned}
+                reducedMotion={reducedMotion}
+                stage={stage}
+                layout={layout}
+                baseCamera={baseCamera}
+                skipIntro={skipIntro}
+                onIntroEnd={onIntroEnd}
+              />
+            </group>
           ) : (
             <StageOnly director={director} stage={stage} layout={layout} baseCamera={baseCamera} onIntroEnd={onIntroEnd} />
           )}
           {/* His own Suspense: the storm does not wait for his model, and his poster shows until it is in. */}
           <Suspense fallback={null}>
-            <Character
-              director={director}
-              summoned={summoned}
-              stage={stage}
-              baseCamera={baseCamera}
-              reducedMotion={reducedMotion}
-              onFirstFrame={onCharacterReady}
-            />
+            <group visible={!actorsHidden}>
+              <Character
+                director={director}
+                summoned={summoned}
+                stage={stage}
+                baseCamera={baseCamera}
+                reducedMotion={reducedMotion}
+                onFirstFrame={onCharacterReady}
+              />
+            </group>
           </Suspense>
           <ImpactBurst director={director} stage={stage} count={isNarrow ? 260 : 600} />
           <Embers director={director} stage={stage} count={isNarrow ? 160 : 380} />
           <RoarShockwave director={director} />
-          {withDragon && <GroundCracks director={director} stage={stage} />}
-          {withDragon && <BreathEmbers director={director} />}
-          {withDragon && <FireBreath director={director} />}
-          {withDragon && <FeetMist director={director} stage={stage} />}
+          {withDragon && (
+            <group visible={!actorsHidden}>
+              <GroundCracks director={director} stage={stage} />
+              <BreathEmbers director={director} />
+              <FireBreath director={director} />
+              <FeetMist director={director} stage={stage} />
+            </group>
+          )}
           <EffectComposer multisampling={highQuality ? 4 : 0}>
             {/* Threshold above 1 so only emissive embers, sparks and eyes bloom, not the shirt. */}
             <Bloom mipmapBlur intensity={1.0} luminanceThreshold={1.0} luminanceSmoothing={0.25} radius={0.75} />

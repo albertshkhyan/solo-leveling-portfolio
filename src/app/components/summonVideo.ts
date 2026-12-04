@@ -1,0 +1,86 @@
+/**
+ * The pre-rendered summon (scripts/blender/summon.py): 4 s of transparent video played over the
+ * live storm when "Summon" is clicked, laid so that the video's character sits exactly where the
+ * live one is drawn (both are fitted to the poster image's window, HERO.character.frame).
+ */
+export const SUMMON_VIDEO = {
+  /** VP9 with alpha (Chrome, Firefox, Edge) and HEVC with alpha (Safari). */
+  webm: `${import.meta.env.BASE_URL}video/summon.webm`,
+  hevc: `${import.meta.env.BASE_URL}video/summon.mov`,
+  aspect: 16 / 9,
+  /**
+   * Where the poster's window falls in the video frame, as fractions of the frame (0..1 from its
+   * top left). Printed by `summon.py render` as POSTER WINDOW: copy it here when the camera changes.
+   */
+  window: { centerX: 0.734, top: 0.1484, bottom: 1.0175 },
+  /** Cross-fade between the live dragon and character and the video's, at each end (ms). */
+  fadeMs: 300,
+  /** If the video has not started by then (slow network), the live summon plays instead (ms). */
+  startWithinMs: 1500,
+  /** Its length, until the element knows it (s). */
+  durationS: 4,
+  /** Once playing, if it has not ended this long after its length (stalled), it is cut (ms). */
+  stallGraceMs: 1500,
+  /** Only where the text sits beside the character. */
+  minWidth: 768,
+  /** The frame's left share that the render keeps empty for the text (LEFT_FREE in summon.py). */
+  clearLeft: 0.46,
+  /**
+   * How far that empty part must reach past the text's right edge (px). Only the first strike's
+   * glow crosses the line: under a third opaque, up to 5 % of the frame further left, for a sixth
+   * of a second. Raise this to keep the text clear of that too.
+   */
+  textMarginPx: 0,
+};
+
+export interface VideoBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** The video's box, in pixels relative to `container`, that puts its poster window on `poster`. */
+export function placeSummonVideo(poster: DOMRect, container: DOMRect, video = SUMMON_VIDEO): VideoBox {
+  const { centerX, top, bottom } = video.window;
+  const height = poster.height / (bottom - top);
+  const width = height * video.aspect;
+  return {
+    left: poster.left - container.left + poster.width / 2 - centerX * width,
+    top: poster.top - container.top - top * height,
+    width,
+    height,
+  };
+}
+
+/**
+ * Whether the video's empty left part, laid at `box`, clears text that reaches `textRight` (both in
+ * the container's pixels). Where it doesn't, its lightning and wings would run behind the text.
+ */
+export function videoClearsText(box: VideoBox, textRight: number, video = SUMMON_VIDEO): boolean {
+  return box.left + video.clearLeft * box.width >= textRight + video.textMarginPx;
+}
+
+/** The rightmost edge, in viewport pixels, of the text and buttons inside `el`. */
+export function textRightEdge(el: HTMLElement): number {
+  let right = -Infinity;
+  const range = document.createRange();
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.textContent?.trim()) continue;
+    range.selectNodeContents(node);
+    right = Math.max(right, range.getBoundingClientRect().right);
+  }
+  el.querySelectorAll('button').forEach((button) => {
+    right = Math.max(right, button.getBoundingClientRect().right);
+  });
+  return right;
+}
+
+/** Whether to play the video at all: wide screens only, and never for reduced motion (it flashes). */
+export function summonVideoAllowed(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.innerWidth >= SUMMON_VIDEO.minWidth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
