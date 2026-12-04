@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import {
+  INTRO,
+  SETTLED_TIME,
+  introDolly,
+  wingFold,
+  ambientFlash,
+  flapRate,
+  flashEnvelope,
+  flightProgress,
+  impactEnvelope,
+  landingDip,
+  ROAR,
+  roarOpenness,
+  roarTurn,
+  smoothstep,
+  wingWeights,
+  idleMove,
+  flyAway,
+  eyeGlow,
+  fireBreath,
+} from './choreography';
+
+describe('dragon choreography', () => {
+  it('beats happen in order', () => {
+    expect(INTRO.flightStart).toBeLessThan(INTRO.flareStart);
+    expect(INTRO.flareStart).toBeLessThan(INTRO.landAt);
+    expect(INTRO.landAt).toBeLessThan(INTRO.loomStart);
+    expect(INTRO.loomStart).toBeLessThan(INTRO.loomEnd);
+    expect(SETTLED_TIME).toBeGreaterThan(INTRO.loomEnd);
+  });
+
+  it('flight progress is clamped, monotonic and arrives exactly at touchdown', () => {
+    expect(flightProgress(0)).toBe(0);
+    expect(flightProgress(INTRO.landAt)).toBe(1);
+    expect(flightProgress(INTRO.landAt + 5)).toBe(1);
+    let prev = 0;
+    for (let t = 0; t <= INTRO.landAt; t += 0.1) {
+      const v = flightProgress(t);
+      expect(v).toBeGreaterThanOrEqual(prev);
+      prev = v;
+    }
+  });
+
+  it('wing weights always sum to 1 and end in the stance', () => {
+    for (let t = 0; t < SETTLED_TIME; t += 0.05) {
+      const w = wingWeights(t, false);
+      expect(w.flap + w.flare + w.stand).toBeCloseTo(1, 6);
+    }
+    expect(wingWeights(0, false).flap).toBe(1);
+    expect(wingWeights(INTRO.landAt + INTRO.settleDuration, false).stand).toBe(1);
+    expect(wingWeights(0, true)).toEqual({ flap: 0, flare: 0, stand: 1 });
+  });
+
+  it('beats slow and heavy, harder while braking', () => {
+    expect(flapRate(0)).toBeCloseTo(0.8);
+    expect(flapRate(INTRO.flareStart)).toBeCloseTo(1.1);
+  });
+
+  it('impact only happens after touchdown and decays', () => {
+    expect(impactEnvelope(INTRO.landAt - 0.01)).toBe(0);
+    expect(impactEnvelope(INTRO.landAt)).toBe(1);
+    expect(impactEnvelope(INTRO.landAt + 2)).toBeLessThan(0.01);
+    expect(landingDip(INTRO.landAt - 1)).toBe(0);
+    expect(landingDip(INTRO.landAt + 0.15)).toBeLessThan(0);
+  });
+
+  it('roar opens fully at the midpoint (frame 20 of 40) and is shut at both ends', () => {
+    expect(roarOpenness(0)).toBe(0);
+    expect(roarOpenness(ROAR.duration)).toBe(0);
+    expect(roarOpenness(ROAR.duration / 2)).toBeCloseTo(1, 6);
+    expect(roarOpenness(-1)).toBe(0);
+    // Eases: barely moving just after it starts.
+    expect(roarOpenness(0.05)).toBeLessThan(0.01);
+  });
+
+  it('the head turn leads the jaw, holds through the open mouth and returns', () => {
+    expect(roarTurn(-1)).toBe(0);
+    expect(roarTurn(0.1)).toBeGreaterThan(roarOpenness(0.1));
+    expect(roarTurn(ROAR.duration / 2)).toBe(1);
+    expect(roarTurn(ROAR.duration + 1)).toBe(0);
+  });
+
+  it('the intro roar comes once the head is raised', () => {
+    expect(INTRO.roarAt).toBeGreaterThan(INTRO.loomStart);
+    expect(INTRO.roarAt + ROAR.duration).toBeLessThan(SETTLED_TIME + 2);
+  });
+
+  it('flash is a sharp spike that decays', () => {
+    expect(flashEnvelope(0.99, 1)).toBe(0);
+    expect(flashEnvelope(1, 1)).toBe(1);
+    expect(flashEnvelope(1.5, 1)).toBeLessThan(0.05);
+  });
+
+  it('ambient lightning stays off during the entrance', () => {
+    for (let t = 0; t < INTRO.loomEnd; t += 0.1) expect(ambientFlash(t).amount).toBe(0);
+    let any = 0;
+    for (let t = INTRO.loomEnd; t < INTRO.loomEnd + 20; t += 0.02) any = Math.max(any, ambientFlash(t).amount);
+    expect(any).toBeGreaterThan(0.3);
+  });
+
+  it('smoothstep clamps at its edges', () => {
+    expect(smoothstep(0, 1, -1)).toBe(0);
+    expect(smoothstep(0, 1, 2)).toBe(1);
+    expect(smoothstep(0, 1, 0.5)).toBe(0.5);
+  });
+
+  it('folds the wings after the landing, and is folded by the time the intro counts as over', () => {
+    expect(wingFold(INTRO.landAt, false)).toBe(0);
+    expect(wingFold(INTRO.foldStart, false)).toBe(0);
+    expect(wingFold(INTRO.foldEnd, false)).toBe(1);
+    expect(wingFold(SETTLED_TIME, false)).toBe(1);
+    expect(wingFold(0, true)).toBe(1);
+    expect(INTRO.foldStart).toBeGreaterThan(INTRO.landAt + INTRO.settleDuration);
+  });
+
+  it('dollies the camera out and back, at rest at both ends of the flight', () => {
+    expect(introDolly(0)).toBe(0);
+    expect(introDolly(INTRO.landAt)).toBeCloseTo(0);
+    expect(introDolly(INTRO.landAt + 3)).toBeCloseTo(0);
+    let peak = 0;
+    for (let t = 0; t <= INTRO.landAt; t += 0.05) peak = Math.max(peak, introDolly(t));
+    expect(peak).toBeGreaterThan(0.95);
+    expect(peak).toBeLessThanOrEqual(1);
+  });
+
+  it('idle moves are rare, brief and return to rest', () => {
+    expect(idleMove(-1, 10, 15).amount).toBe(0);
+    let active = 0;
+    let peak = 0;
+    for (let t = 0; t < 300; t += 0.05) {
+      const m = idleMove(t, 10, 15);
+      expect(m.amount).toBeGreaterThanOrEqual(0);
+      expect(m.amount).toBeLessThanOrEqual(1);
+      if (m.amount > 0.01) active++;
+      peak = Math.max(peak, m.amount);
+    }
+    expect(peak).toBeGreaterThan(0.95);
+    // 20 windows of 15 s, about 3.5 s of movement in each.
+    expect(active * 0.05).toBeLessThan(20 * 3.6);
+    for (let k = 0; k < 20; k++) expect(idleMove(k * 15 + 14.99, 10, 15).amount).toBeCloseTo(0);
+  });
+
+  it('fly-away opens the wings before it lifts off, and is at rest when not scrolled', () => {
+    expect(flyAway(0)).toEqual({ wings: 0, lift: 0 });
+    expect(flyAway(1)).toEqual({ wings: 1, lift: 1 });
+    expect(flyAway(0.15).wings).toBeGreaterThan(0.3);
+    expect(flyAway(0.15).lift).toBe(0);
+    expect(flyAway(-1).lift).toBe(0);
+    expect(flyAway(2).lift).toBe(1);
+  });
+
+  it('the eye glow smoulders and dips briefly on a blink', () => {
+    let min = Infinity;
+    for (let t = 0; t < 4.7; t += 0.01) min = Math.min(min, eyeGlow(t, 4.7));
+    expect(min).toBeLessThan(0.2);
+    expect(eyeGlow(2, 4.7)).toBeGreaterThan(0.7);
+    expect(eyeGlow(2, 0)).toBeGreaterThan(0.7);
+  });
+
+  it('breathes in, then fire, then smoke, all before it brakes to land', () => {
+    expect(fireBreath(0)).toEqual({ inhale: 0, fire: 0, smoke: 0 });
+    expect(fireBreath(INTRO.fireStart - 0.1).inhale).toBeGreaterThan(0.8);
+    expect(fireBreath(INTRO.fireStart - 0.1).fire).toBe(0);
+    const mid = (INTRO.fireStart + INTRO.fireEnd) / 2;
+    expect(fireBreath(mid).fire).toBe(1);
+    expect(fireBreath(mid).smoke).toBe(0);
+    expect(fireBreath(INTRO.fireEnd).fire).toBe(0);
+    expect(fireBreath(INTRO.fireEnd + 0.2).smoke).toBeGreaterThan(0.9);
+    expect(fireBreath(INTRO.landAt)).toEqual({ inhale: 0, fire: 0, smoke: 0 });
+    expect(INTRO.fireEnd).toBeLessThanOrEqual(INTRO.flareStart);
+  });
+
+  it('the whole entrance takes six seconds', () => {
+    expect(SETTLED_TIME).toBeCloseTo(6);
+  });
+});

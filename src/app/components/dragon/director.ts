@@ -1,0 +1,91 @@
+import * as THREE from 'three';
+
+/**
+ * Mutable per-frame state shared between the dragon, the character and the scene effects.
+ * Written in useFrame and read by other useFrame callbacks; kept outside React state so it
+ * never triggers re-renders.
+ */
+export interface Director {
+  /** Seconds of scene time (paused while off-screen). */
+  time: number;
+  /** Added to `time` for the entrance beats; jumps forward when the intro is skipped. */
+  introOffset: number;
+  /** The entrance was skipped (or already seen): no touchdown burst, no intro roar. */
+  introSkipped: boolean;
+  /** 0..1 roar intensity. */
+  roar: number;
+  /** Increments each time a roar starts, so the shockwave can retrigger. */
+  roarId: number;
+  /** 0..1 lightning flash, and the sky direction it comes from. */
+  flash: number;
+  flashDir: THREE.Vector3;
+  /** Changes with every strike (picks the bolt), and whether it is the big one at the landing. */
+  flashSeed: number;
+  flashBig: boolean;
+  /** 0..1 red Kamish → blue shadow soldier. */
+  shadow: number;
+  /** Camera shake amplitude in world units. */
+  shake: number;
+  /** 0..1 wind from the wings at the character (hair, coat, mist, embers). */
+  gust: number;
+  /** Scene time of the touchdown, or -1 before it. */
+  impactTime: number;
+  /** 0..1 global fade-in of the storm. */
+  fadeIn: number;
+  /** World position of the dragon's chest and its wingspan in world units. */
+  dragonPosition: THREE.Vector3;
+  dragonSpan: number;
+  /** Height of the dragon's lowest point above the ground (for the contact shadow). */
+  dragonAltitude: number;
+  /** Width of the dragon's contact shadow on the ground (world units). */
+  footprint: number;
+  /** World position of the snout and the direction it points, for the breath. */
+  mouth: THREE.Vector3;
+  mouthDir: THREE.Vector3;
+  /** 0..1: landed, wings folded, idling. */
+  idle: number;
+  /** 0..1 fire breath, and the smoke that trails after it. */
+  fire: number;
+  fireSmoke: number;
+  /** 0..1 target for the scroll fly-away (set from the page scroll), and where it is now. */
+  flyTarget: number;
+  fly: number;
+  /** Pointer in normalised device coordinates (-1..1), tracked on window. */
+  pointer: THREE.Vector2;
+}
+
+export function createDirector(): Director {
+  return {
+    time: 0,
+    introOffset: 0,
+    introSkipped: false,
+    roar: 0,
+    roarId: 0,
+    flash: 0,
+    flashDir: new THREE.Vector3(-0.3, 0.5, -1).normalize(),
+    flashSeed: 0,
+    flashBig: false,
+    shadow: 0,
+    shake: 0,
+    gust: 0,
+    impactTime: -1,
+    fadeIn: 0,
+    dragonPosition: new THREE.Vector3(),
+    dragonSpan: 10,
+    dragonAltitude: 100,
+    footprint: 1,
+    mouth: new THREE.Vector3(),
+    mouthDir: new THREE.Vector3(0, 0, 1),
+    idle: 0,
+    fire: 0,
+    fireSmoke: 0,
+    flyTarget: 0,
+    fly: 0,
+    pointer: new THREE.Vector2(),
+  };
+}
+
+export const KAMISH_RED = new THREE.Color('#ff3b1f');
+export const EMBER_RED = new THREE.Color('#ff5a26');
+export const SHADOW_BLUE = new THREE.Color('#3BA4FF');
+export const SHADOW_VIOLET = new THREE.Color('#7b5cff');

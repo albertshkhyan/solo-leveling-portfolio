@@ -1,0 +1,328 @@
+/**
+ * Every hand-tweakable value for the hero's 3D scene: the landed dragon's pose, idle motion, look,
+ * where it stands at each screen size, the camera and the lights. Save and the page reloads with
+ * the new values: the pose is built from these at load, the placement on every layout change.
+ */
+export const HERO = {
+  /**
+   * The landed "guardian" pose. It is the `clip` posed in Blender by scripts/blender/guard_pose.py
+   * (reared up on the hind legs): change that pose with the SETTINGS in the script, then re-export.
+   * The four values below `clip` are only used if the model has no such clip: they build a
+   * four-legged pose in code from the model's standing pose instead.
+   */
+  pose: {
+    clip: 'guard',
+    /** How far the landed wings are open: 0 = folded as posed in Blender, 1 = spread like sails (the
+     *  landing flare), up to 2 = stretched flat to their full span, as in flight. */
+    wingSpread: 1.5,
+    /** Neck raised toward vertical, spread over the 5 neck bones. */
+    neckRaiseDeg: 50,
+    /** Head tilt below level, so it looks slightly down at the visitor (degrees). */
+    headDownDeg: 12,
+    /** Upper wing bone angle above horizontal: higher = wings raised more, taller and narrower. */
+    wingElevationDeg: 72,
+    /** Wing reach as a fraction of fully spread (0.5 = "half folded"). */
+    wingOpen: 0.42,
+    /** Which wing is posed; the other is its exact mirror image. */
+    mirrorFrom: 'L' as 'L' | 'R',
+  },
+
+  /** Seamless idle loop (one breath per period; every value returns to the start each period). */
+  idle: {
+    /** One breath, in seconds. */
+    period: 4,
+    /** Chest scale at the top of a breath (1.0 → 1.02). */
+    breathScale: 1.02,
+    /** Both wings lift by this much at the top of a breath (mirrored), and the head by this much. */
+    wingLiftDeg: 4,
+    headLiftDeg: 2.5,
+    /** Tail sway once landed (1 = normal, 0 = still). */
+    tailSway: 1,
+    /** Every 10–15 s or so, at random, the head either turns this far toward the character... */
+    glanceDeg: 20,
+    /** ...or tilts this far to one side. `moveEvery` is the shortest and longest wait (seconds). */
+    tiltDeg: 7,
+    moveEvery: [10, 15] as [number, number],
+    /** The head follows the pointer, at most this far left/right and up/down (degrees). */
+    followDeg: 15,
+    followPitchDeg: 7,
+    /** Seconds between blinks of the eye glow. */
+    blinkEvery: 4.7,
+  },
+
+  /**
+   * The flight in. Each `path` point is [how far across the screen from the landing spot (fraction
+   * of half the screen width, toward the open side), height on screen (-1 bottom .. 1 top), how far
+   * back]. `distance` is how far away it starts, in wingspans. Timings are in choreography.ts (INTRO).
+   */
+  flight: {
+    distance: 20,
+    path: [
+      [0.26, 0.5, 1],
+      [0.22, 0.56, 0.55],
+      [0.15, 0.52, 0.27],
+      [0.07, 0.4, 0.11],
+    ] as [number, number, number][],
+  },
+
+  /**
+   * The storm behind everything: heavy red-black clouds and red lightning. Lightning is the only
+   * strong light, so between strikes the dragon is close to a silhouette. Visitors who ask for
+   * reduced motion get the clouds without the lightning.
+   */
+  storm: {
+    /** 0..1: how much of the sky the clouds cover, and how fast they drift (1 = slow roll, 0 = still). */
+    cloudDensity: 0.8,
+    cloudSpeed: 1,
+    /** Thick cloud, thin cloud edges, and the glow low on the horizon. */
+    cloudDark: '#120507',
+    cloudEdge: '#3d0a0e',
+    cloudGlow: '#7a1414',
+    lightning: {
+      /** Shortest and longest wait between strikes (seconds), and how often a second one follows at once. */
+      every: [1, 3] as [number, number],
+      doubleChance: 0.25,
+      /** Overall brightness of bolts and of the flash in the clouds (0 = no lightning). */
+      brightness: 1,
+      /** The strike that lands with the dragon: this many times brighter. */
+      landingStrike: 1.6,
+      /** Hot centre of a bolt, and the glow round it. */
+      core: '#ffd0c0',
+      glow: '#ff1a1a',
+      /** How many different bolt shapes are drawn (one in three runs sideways inside the clouds). */
+      bolts: 6,
+      /** Bolts stay out of this fraction of the frame on the left, where the text is. */
+      keepClearLeft: 0.4,
+      /** How strongly a strike lights the dragon's edges, and how much brighter the embers get. */
+      rim: 2.2,
+      emberBoost: 1.5,
+    },
+    /** The dragon's steady edge glow between strikes (0 = pure silhouette). */
+    restRim: 0.3,
+    /** How much the wing membranes glow between strikes, so the spread wings read against the sky. */
+    wingGlow: 0.7,
+  },
+
+  /** Scrolling down the page: the dragon opens its wings and flies up out of the frame; scrolling
+   *  back brings it down again. */
+  scroll: {
+    enabled: true,
+    /** It is gone once the page has scrolled this fraction of the screen height. */
+    goneAt: 0.45,
+    /** How high it climbs, in wingspans, and how quickly it follows the scroll (higher = snappier). */
+    height: 1.2,
+    speed: 1.6,
+  },
+
+  /** The roar on the "Summon" button: how far the wings swing open (0 = stay folded, 1 = landing spread). */
+  summonWings: 0.85,
+
+  /** Extra cinematic effects. */
+  fx: {
+    /** A low sun behind the dragon with light shafts (not on phones). Off: the sky is a storm now. */
+    sun: {
+      enabled: false,
+      /** Where it sits relative to the dragon: degrees to the right (+) or left (-), and above the horizon. */
+      azimuthDeg: -7,
+      elevationDeg: 3,
+      sizeDeg: 1.6,
+      color: '#ff5a1e',
+      intensity: 2.2,
+      /** Light shafts fanning out of it: brightness (0 = none) and how far they reach (degrees). */
+      rays: 0.55,
+      raysDeg: 26,
+    },
+    /** Extra rim glow on edges that face the light behind (0 = the plain rim). */
+    backRim: 1.5,
+    /** Glowing ground fractures at the landing: size relative to the dragon's footprint, peak
+     *  brightness, and seconds until they have cooled away. */
+    cracks: { size: 2.4, glow: 2.5, coolSeconds: 8 },
+    /** Hot vapour and embers from the nostrils on each breath out (strength 0 = off). */
+    breath: { particles: 40, strength: 1 },
+    /** Fire breath on the way in (when: `fireStart` / `fireEnd` in choreography.ts). */
+    fire: {
+      enabled: true,
+      /** How many flame particles, how big each puff is, and how far the jet carries (1 = normal). */
+      particles: 420,
+      size: 1,
+      reach: 1.7,
+      brightness: 1.5,
+      /** Hottest at the mouth, then cooling. */
+      core: '#fff3c4',
+      mid: '#ff8a1e',
+      edge: '#d2200c',
+      /** The jet is tipped this far below level, and never points left of this (0 = straight at the
+       *  camera, higher = more to the right), which keeps it off the text side. */
+      aimDownDeg: 42,
+      keepRight: 0.45,
+      /** How much the far end of the flame is left behind as the dragon flies on (0 = rigid jet). */
+      trail: 0.35,
+      /** Head raised and jaw opened for the breath (jaw: fraction of the full roar). */
+      headRaiseDeg: 10,
+      jawOpen: 0.9,
+      /** Chest swell on the breath in, the glow of the mouth light, and the smoke after (0 = none). */
+      chestSwell: 1.05,
+      light: 60,
+      smoke: 1,
+    },
+    /** Mist banked round its feet, so it rises out of the haze: opacity (0 = none) and how high it
+     *  reaches, as a fraction of the width of its stance. */
+    feetMist: { opacity: 0.6, height: 0.5 },
+  },
+
+  /** Anime look, to match the drawn character: flat shading tones and an ink outline. */
+  toon: {
+    /** 0 = the realistic shading, 1 = fully cel shaded. */
+    amount: 1,
+    /** Light level that counts as fully lit: lower = more of the body in the brightest tone. */
+    range: 0.7,
+    /** Brightness of the three tones: shadow, mid, lit. */
+    tones: [0.07, 0.26, 0.62] as [number, number, number],
+    /** Ink line: thickness as a fraction of the body's size (0 = no outline), and its colour. */
+    outline: 0.0007,
+    outlineColor: '#120202',
+  },
+
+  /**
+   * The character: the 3D model public/models/jinwoo.glb (built by scripts/blender/jinwoo.py and jinwoo_rig.py), drawn
+   * where his image sits in the page. He is cel shaded in his own colours with a light fixed to the
+   * camera, so the scene's red lights do not stain him.
+   */
+  character: {
+    /** The poster image's window in the model's own plane (metres from the point between his feet).
+     *  Printed by the script as FRAME: copy it here when the model or the poster changes. */
+    frame: { left: -0.6311, right: 0.6497, bottom: -0.0792, top: 2.1008 },
+    /** He turns toward the pointer by up to this much, and sways this much on his own (degrees). */
+    followDeg: 9,
+    swayDeg: 0,
+    /** Direction toward the light, as the camera sees it: [right, up, toward the viewer]. */
+    light: [-0.45, 0.5, 0.75] as [number, number, number],
+    /** Where light turns to shadow (-1..1: lower = more of him lit), and the tint of the shadow side. */
+    shadeAt: 0.12,
+    shade: '#6f6aa6',
+    /** Cool highlight on dark cloth and hair that faces the light, and its strength (0 = none). */
+    sheen: '#4f7fd6',
+    sheenAmount: 0.10,
+    /** Edge light from the storm behind him: at rest, and how much a lightning strike adds. */
+    rim: 0.55,
+    rimFlash: 1.4,
+    /** Ink line: thickness as a fraction of his height (0 = no outline), and its colour. */
+    outline: 0.0016,
+    outlineColor: '#04050b',
+    /** His skeleton's clips: seconds to blend from the idle loop into ARISE on summon, and back out. */
+    ariseBlendIn: 0.18,
+    ariseBlendOut: 0.6,
+  },
+
+  /** Lava glow between the chest scales; it swells with each breath (low on the breath in, high at the top). */
+  lava: { color: '#ff5a14', low: 0.6, high: 2.0 },
+
+  /** Keeps the character the focus: the landed dragon is duller, darker and hazier than him. */
+  look: {
+    /** 0..1: how much colour the landed dragon loses. */
+    desaturate: 0.1,
+    /** Brightness multiplier (1 = untouched). */
+    dim: 0.55,
+    /** 0..1: blend toward the haze colour (`lights.fog`): lower contrast, reads as further away. */
+    haze: 0.2,
+    /** Height above the ground (in wingspans) over which the legs darken into the ground. */
+    groundFade: 0.18,
+    /** Contact shadow under the dragon: opacity, and size relative to its landed width. */
+    shadowOpacity: 0.7,
+    shadowSize: 0.9,
+  },
+
+  /**
+   * Where the dragon stands. Desktop and medium use the guardian placement: on the ground in the
+   * gap between the text column and the character, a little behind him. Below `mobileBelow` it is
+   * hidden and the model is not downloaded.
+   */
+  layout: {
+    /** Width breakpoints (px). */
+    mediumBelow: 1280,
+    mobileBelow: 768,
+    /** The horn tips never go above this height on screen (1 = the very top edge, 0 = the middle). */
+    headTop: 0.97,
+    /** Height of the horn tips relative to the head bone (used to keep them in frame). */
+    hornRoom: 1.14,
+    desktop: {
+      /** Dragon height (feet to horn tips) as a fraction of the character's height on screen. The
+       *  spread wings are not counted: they may run off the top and sides of the screen. */
+      heightRatio: 1.15,
+      /** true = the wings may spread behind the text column; false = the dragon shrinks to stay clear of it. */
+      wingsOverText: true,
+      /** World units behind the character's plane (more = feet a bit higher on screen). */
+      behind: 6,
+      /** How far it may tuck behind him, as a fraction of the character image's width. */
+      overlap: 1.0,
+      /** Sideways nudge of its centre within the free space (fraction of that space, + = right). */
+      nudge: 0,
+      /** Gap kept from the text column (fraction of the viewport width). */
+      gap: 0.025,
+      /** Three-quarter turn (degrees, 0 = facing the visitor): - turns its head toward the screen
+       *  centre with the tail behind him; + turns it toward him, but the tail then needs room on the
+       *  text side, so it comes out smaller. */
+      yawDeg: -25,
+    },
+    medium: {
+      heightRatio: 1.0,
+      wingsOverText: true,
+      behind: 4,
+      overlap: 1.0,
+      nudge: -0.2,
+      gap: 0.02,
+      yawDeg: -20,
+    },
+  },
+
+  /** The camera every layout is computed from (the character billboard uses it too). */
+  camera: {
+    z: 10,
+    fovDeg: 38,
+    /** Looks slightly up, so the horizon sits low and the sky dominates. */
+    pitchDeg: 12,
+    /** Distance from the camera to the character's billboard. */
+    characterDistance: 9,
+    /**
+     * Camera moves (world units along the view axis; 0 turns one off). They all return to rest,
+     * so the layout above is unaffected once the dragon has landed.
+     */
+    /** Eases back this far while the dragon flies in, then pushes in to meet the landing. */
+    introPullBack: 0.7,
+    /** Knocked back this far by the touchdown, recovering over about a second. */
+    impactKick: 0.3,
+    /** Leans in this far at the peak of a roar. */
+    roarPushIn: 0.18,
+    /** Slow idle drift, sideways and up/down. */
+    drift: 0.03,
+  },
+
+  /** The light rig, matched to the red sunset behind the scene. */
+  lights: {
+    /** Fog / haze colour: the sky's horizon band, so distance dissolves into it. Like `hemiSky`,
+     *  read as a linear (not sRGB) colour, which keeps the original look. */
+    fog: '#1d0405',
+    fogDensity: 0.011,
+    /** Sky and ground bounce. */
+    hemiSky: '#8c1f19',
+    hemiGround: '#120404',
+    hemiIntensity: 0.9,
+    /** Warm key from above the camera. */
+    key: '#ffcfb5',
+    keyIntensity: 1.5,
+    keyPosition: [4, 9, 12] as [number, number, number],
+    /** Steady rim lights from the glow on the horizon behind the dragon (lightning adds the rest). */
+    rimA: '#ff3b1f',
+    rimAIntensity: 1.6,
+    rimAPosition: [-6, 4, -10] as [number, number, number],
+    rimB: '#ff5a26',
+    rimBIntensity: 1.1,
+    rimBPosition: [7, 1, -8] as [number, number, number],
+  },
+} as const;
+
+// Short names used around the scene code.
+export const HERO_POSE = HERO.pose;
+export const HERO_IDLE = HERO.idle;
+export const HERO_LOOK = HERO.look;
+export const HERO_LAYOUT = HERO.layout;

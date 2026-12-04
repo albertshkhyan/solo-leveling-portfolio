@@ -40,5 +40,14 @@ export default tseslint.config(
     settings: {
       react: { version: 'detect' },
     },
+  },
+  {
+    // React Three Fiber scene graph: JSX props are three.js properties (not DOM attributes),
+    // and three objects are mutated per frame inside useFrame by design.
+    files: ['src/app/components/dragon/**/*.{ts,tsx}'],
+    rules: {
+      'react/no-unknown-property': 'off',
+      'react-hooks/immutability': 'off',
+    },
   }
 );

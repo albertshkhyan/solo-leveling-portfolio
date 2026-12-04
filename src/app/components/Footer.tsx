@@ -93,6 +93,55 @@ export function Footer() {
         {/* Bottom */}
         <div className="border-t border-[#3BA4FF]/10 pt-8 flex flex-col md:flex-row justify-center md:justify-between items-center gap-4">
           <p className="text-[#9BA6B2] text-sm">© 2026 Albert Shkhyan</p>
+          {/* Required by the models' CC-BY-4.0 licences */}
+          <p className="text-[#9BA6B2]/70 text-xs">
+            3D models based on{' '}
+            <a
+              href="https://sketchfab.com/3d-models/red-dragon-77e89ab9b88a444cb51339c2ed3959a3"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline hover:text-[#3BA4FF] transition-colors"
+            >
+              &ldquo;Red Dragon&rdquo;
+            </a>{' '}
+            by{' '}
+            <a
+              href="https://sketchfab.com/GadgetHamster"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline hover:text-[#3BA4FF] transition-colors"
+            >
+              GadgetHamster
+            </a>{' '}
+            and{' '}
+            <a
+              href="https://sketchfab.com/3d-models/sung-jinwoo-4391ce6201aa440c8da94e552f7b58c4"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline hover:text-[#3BA4FF] transition-colors"
+            >
+              &ldquo;Sung Jinwoo&rdquo;
+            </a>{' '}
+            by{' '}
+            <a
+              href="https://sketchfab.com/pgmugo1998"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline hover:text-[#3BA4FF] transition-colors"
+            >
+              pgmugo1998
+            </a>
+            , both licensed under{' '}
+            <a
+              href="http://creativecommons.org/licenses/by/4.0/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline hover:text-[#3BA4FF] transition-colors"
+            >
+              CC BY 4.0
+            </a>
+            {' '}(optimised, re-lit, rigged and animated).
+          </p>
         </div>
       </div>
     </footer>

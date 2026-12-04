@@ -154,6 +154,8 @@ export function SkillsSection() {
                     <motion.img
                       src={soldier.image}
                       alt={soldier.name}
+                      loading="lazy"
+                      decoding="async"
                       className="relative z-10 w-full h-full object-contain"
                       initial={{ y: 50, opacity: 0 }}
                       whileInView={{ y: 0, opacity: 1 }}
