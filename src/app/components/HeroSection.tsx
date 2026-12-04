@@ -1,11 +1,19 @@
 import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles, Zap, Check } from 'lucide-react';
-import { useMemo, useState, useEffect, useRef } from 'react';
+import { Suspense, lazy, useMemo, useState, useEffect, useRef } from 'react';
 import { useScrollToSection } from '@/hooks/useScrollToSection';
-import characterImage from '@/assets/character-image.png';
-import kamishDragon from '@/assets/kamish-dragon.png';
-import ariseWordImage from '@/assets/arise-word-summon-shadow-army.png';
+import characterImage from '@/assets/jinwoo-poster.webp';
+import ariseWordImage from '@/assets/arise-word-summon-shadow-army.webp';
 import ariseAudioUrl from '@/assets/audio/arise-solo-leveling.mp3';
+import { ErrorBoundary } from './ErrorBoundary';
+import { hasSeenIntro } from './dragon/introMemory';
+
+// three.js stays out of the main bundle, but its download starts as soon as this module
+// is evaluated (app boot) rather than when React first renders the hero.
+const dragonSceneModule = import('./dragon/DragonScene');
+// A failed download is surfaced by the ErrorBoundary when lazy() awaits it; don't also report it as unhandled.
+dragonSceneModule.catch(() => {});
+const DragonScene = lazy(() => dragonSceneModule);
 
 const EYEBROW_LABELS = [
   'React Developer',
@@ -23,11 +31,28 @@ const SCROLL_AFTER_MS = 3000;
 export function HeroSection() {
   const scrollToSection = useScrollToSection();
   const techStack = ['JavaScript', 'TypeScript', 'React', 'React Native', 'Node.js'];
-  const [showKamish, setShowKamish] = useState(false);
+  const [summoned, setSummoned] = useState(false);
   const [showArise, setShowArise] = useState(false);
   const [rippleKey, setRippleKey] = useState(0);
   const [eyebrowIndex, setEyebrowIndex] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const characterRef = useRef<HTMLImageElement>(null);
+  const textColumnRef = useRef<HTMLDivElement>(null);
+  // Once the 3D scene draws the character itself (so the dragon can land behind him and the
+  // dust roll in front), the DOM image stays only for layout and accessibility.
+  const [characterInScene, setCharacterInScene] = useState(false);
+  // The dragon's entrance: skippable while it plays, and not replayed on return visits.
+  const [introPlaying, setIntroPlaying] = useState(() => !hasSeenIntro());
+  const [skipIntro, setSkipIntro] = useState(false);
+
+  useEffect(() => {
+    if (!introPlaying) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSkipIntro(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [introPlaying]);
 
   useEffect(() => {
     audioRef.current = new Audio(ariseAudioUrl);
@@ -75,7 +100,7 @@ export function HeroSection() {
       audio.currentTime = 0;
       audio.play().catch(() => {});
     }
-    setShowKamish(true);
+    setSummoned(true);
     setShowArise(false);
 
     const onTimeUpdate = () => {
@@ -100,51 +125,35 @@ export function HeroSection() {
       <div className="absolute top-1/4 right-1/4 w-96 h-96 bg-[#3BA4FF]/20 rounded-full blur-[120px]" />
       <div className="absolute bottom-1/4 left-1/4 w-96 h-96 bg-[#00E0FF]/20 rounded-full blur-[120px]" />
 
-      {/* Kamish Dragon - Anchored to viewport bottom (z-0) */}
-      <div className="absolute inset-0 z-0 flex flex-col justify-end items-center">
-        {/* Dragon glow effect - Mid layer, 30% opacity */}
-        <motion.div
-          className="absolute bottom-0 inset-x-0 h-[80%] blur-3xl opacity-30 pointer-events-none"
-          style={{
-            background: 'radial-gradient(circle at center bottom, #00E0FF 0%, #3BA4FF 30%, transparent 60%)',
-          }}
-          animate={{
-            scale: [1, 1.2, 1],
-            opacity: [0.2, 0.3, 0.2],
-          }}
-          transition={{
-            duration: 3,
-            repeat: Infinity,
-            ease: 'easeInOut',
-          }}
-        />
-        
-        {/* Dragon image - Claws at viewport bottom */}
-        <motion.img
-          src={kamishDragon}
-          alt="Kamish Dragon"
-          className="w-full max-w-[100vw] h-auto max-h-[100%] object-contain object-bottom block"
-          style={{
-            filter: 'drop-shadow(0 0 60px rgba(0, 224, 255, 0.8))',
-          }}
-          animate={{
-            filter: [
-              'drop-shadow(0 0 60px rgba(0, 224, 255, 0.8))',
-              'drop-shadow(0 0 80px rgba(59, 164, 255, 1))',
-              'drop-shadow(0 0 60px rgba(0, 224, 255, 0.8))',
-            ],
-          }}
-          transition={{
-            duration: 2,
-            repeat: Infinity,
-            ease: 'easeInOut',
-          }}
-        />
+      {/* 3D dragon: storm entrance on load, hover, shadow extraction on summon (z-0, behind content) */}
+      <div className="absolute inset-0 z-0" aria-hidden="true">
+        <ErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <DragonScene
+              summoned={summoned}
+              characterImg={characterRef}
+              textColumn={textColumnRef}
+              onCharacterReady={() => setCharacterInScene(true)}
+              skipIntro={skipIntro}
+              onIntroEnd={() => setIntroPlaying(false)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       </div>
+
+      {characterInScene && introPlaying && !skipIntro && (
+        <button
+          type="button"
+          onClick={() => setSkipIntro(true)}
+          className="absolute bottom-4 right-4 sm:bottom-6 sm:right-6 z-20 px-3 py-1.5 rounded-full text-xs font-medium text-[#9BA6B2] hover:text-[#F5F7FA] bg-[#0B0F14]/60 border border-white/10 hover:border-white/30 backdrop-blur transition-colors"
+        >
+          Skip intro <span className="opacity-60">(Esc)</span>
+        </button>
+      )}
 
       {/* Lightning particles - Enhanced on summon */}
       <AnimatePresence>
-        {showKamish && (
+        {summoned && (
           <motion.div className="absolute inset-0 z-[1] pointer-events-none">
             {lightningParticles.map((p, i) => (
               <motion.div
@@ -181,7 +190,7 @@ export function HeroSection() {
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.8 }}
       >
-        <div className="relative space-y-4 sm:space-y-6 md:space-y-8 max-w-[600px] w-full mx-auto md:mx-0">
+        <div ref={textColumnRef} className="relative space-y-4 sm:space-y-6 md:space-y-8 max-w-[600px] w-full mx-auto md:mx-0">
             {/* Dark overlay for text readability */}
             <div className="absolute -inset-4 sm:-inset-8 bg-gradient-to-r from-[#0A1628]/80 to-transparent rounded-3xl -z-10" />
             
@@ -217,16 +226,15 @@ export function HeroSection() {
 
             {/* Main Heading - Responsive scaling */}
             <motion.div
-              className="space-y-2 sm:space-y-4"
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.2 }}
             >
-              <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl xl:text-[64px] leading-tight font-bold text-[#F5F7FA]">
-                Leveling Up in
-              </h1>
-              <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl xl:text-[64px] leading-tight font-bold bg-gradient-to-r from-[#3BA4FF] via-[#00E0FF] to-[#3BA4FF] bg-clip-text text-transparent">
-                React Development
+              <h1 className="flex flex-col gap-2 sm:gap-4 text-3xl sm:text-4xl md:text-5xl lg:text-6xl xl:text-[64px] leading-tight font-bold">
+                <span className="text-[#F5F7FA]">Leveling Up in</span>
+                <span className="bg-gradient-to-r from-[#3BA4FF] via-[#00E0FF] to-[#3BA4FF] bg-clip-text text-transparent">
+                  React Development
+                </span>
               </h1>
             </motion.div>
 
@@ -250,7 +258,7 @@ export function HeroSection() {
             >
               <motion.div className="group relative w-full sm:w-auto">
                 {/* Hover glow - behind button so it rings around edges, hidden when summoned */}
-                {!showKamish && (
+                {!summoned && (
                   <div
                     className="absolute -inset-2 z-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300 shadow-[0_0_30px_rgba(59,164,255,0.6)] pointer-events-none"
                     aria-hidden
@@ -259,17 +267,17 @@ export function HeroSection() {
                 <motion.button
                   type="button"
                   onClick={handleSummonClick}
-                  aria-label={showKamish ? 'Skills summoned' : 'Summon skills and scroll to skills section'}
-                  disabled={showKamish}
-                  whileTap={showKamish ? undefined : { scale: 0.97 }}
+                  aria-label={summoned ? 'Skills summoned' : 'Summon skills and scroll to skills section'}
+                  disabled={summoned}
+                  whileTap={summoned ? undefined : { scale: 0.97 }}
                   className={`relative w-full sm:w-auto min-h-[44px] px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl font-medium overflow-hidden touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3BA4FF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0F1F] transition-all duration-300 ${
-                    showKamish
+                    summoned
                       ? 'bg-[#3BA4FF]/40 text-white/90 cursor-default'
                       : 'bg-gradient-to-r from-[#3BA4FF] to-[#00E0FF] text-white hover:shadow-[0_0_30px_rgba(59,164,255,0.5)] cursor-pointer'
                   }`}
                 >
                   {/* Gradient sweep on hover - only when not summoned */}
-                  {!showKamish && (
+                  {!summoned && (
                     <motion.div
                       className="absolute inset-0 bg-gradient-to-r from-[#00E0FF] to-[#A855F7]"
                       initial={{ x: '-100%' }}
@@ -291,7 +299,7 @@ export function HeroSection() {
                     )}
                   </AnimatePresence>
                   <span className="relative z-10 flex items-center justify-center gap-2">
-                    {showKamish ? (
+                    {summoned ? (
                       <>
                         Skills Summoned
                         <Check className="w-4 h-4 shrink-0" />
@@ -349,30 +357,23 @@ export function HeroSection() {
       {/* Right Character Area - Below content on mobile, right side on desktop */}
       <motion.div
         className="relative md:absolute right-0 top-auto md:top-0 md:bottom-0 flex flex-col justify-end items-center md:items-end flex-1 min-h-[200px] md:min-h-0 w-full md:w-[45%] md:min-w-[280px] lg:min-w-[320px] max-w-[320px] sm:max-w-[400px] md:max-w-[700px] mx-auto md:mx-0 pr-0 pl-0 md:pr-4 lg:pr-8 z-10 order-2"
-        initial={{ opacity: 0, x: 50 }}
-        animate={{ opacity: 1, x: 0 }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
         transition={{ duration: 0.8, delay: 0.2 }}
       >
         <div className="relative w-full h-full min-h-0 flex flex-col justify-end items-end">
-              {/* Sung Jinwoo - Boots touch bottom edge, idle float */}
-              <motion.img
+              {/* Sung Jinwoo - a poster of the 3D model; the scene draws the model itself in its place once it is ready */}
+              <img
+                ref={characterRef}
                 src={characterImage}
                 alt="Sung Jinwoo"
                 className="relative z-[2] w-auto max-h-full object-contain object-bottom drop-shadow-[0_0_40px_rgba(59,164,255,0.6)] block"
-                style={{ imageRendering: 'crisp-edges', display: 'block' }}
-                animate={{
-                  y: [0, -8, 0],
-                  scale: [1, 1.02, 1],
-                }}
-                transition={{
-                  duration: 3.5,
-                  repeat: Infinity,
-                  ease: 'easeInOut',
-                }}
+                style={{ imageRendering: 'crisp-edges', display: 'block', opacity: characterInScene ? 0 : 1 }}
               />
 
               {/* Floating particles around character */}
-              {characterParticles.map((p, i) => (
+              {!characterInScene &&
+                characterParticles.map((p, i) => (
                 <motion.div
                   key={i}
                   className="absolute w-2 h-2 bg-[#3BA4FF] rounded-full shadow-[0_0_10px_rgba(59,164,255,0.8)] z-10"

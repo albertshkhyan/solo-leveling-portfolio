@@ -1,9 +1,9 @@
 import type { ShadowSoldier } from '@/types';
-import soldier1 from '@/assets/soldier-1.png';
-import soldier2 from '@/assets/soldier-2.png';
-import soldier3 from '@/assets/soldier-3.png';
-import soldier4 from '@/assets/soldier-4.png';
-import soldier5 from '@/assets/soldier-5.png';
+import soldier1 from '@/assets/soldier-1.webp';
+import soldier2 from '@/assets/soldier-2.webp';
+import soldier3 from '@/assets/soldier-3.webp';
+import soldier4 from '@/assets/soldier-4.webp';
+import soldier5 from '@/assets/soldier-5.webp';
 
 export const shadowArmy: ShadowSoldier[] = [
   {
