@@ -194,7 +194,7 @@ export const HERO = {
     frame: { left: -0.7242, right: 0.65, bottom: -0.1193, top: 2.2198 },
     /** He turns toward the pointer by up to this much, and sways this much on his own (degrees). */
     followDeg: 9,
-    swayDeg: 0,
+    swayDeg: 3,
     /** Direction toward the light, as the camera sees it: [right, up, toward the viewer]. */
     light: [-0.45, 0.5, 0.75] as [number, number, number],
     /** Where light turns to shadow (-1..1: lower = more of him lit), and the tint of the shadow side. */
