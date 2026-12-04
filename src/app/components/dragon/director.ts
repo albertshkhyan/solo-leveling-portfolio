@@ -27,6 +27,12 @@ export interface Director {
   /** Scene time Igris's rise started (the summon), -Infinity once he is standing without having
    *  risen here (the summon video played it), or null while he has not been summoned. */
   igrisAt: number | null;
+  /** Scene time the summon started (the shout, the gesture), or null before it. */
+  summonAt: number | null;
+  /** Summon is being charged (pointed at, held or focused), and how far the charge has built
+   *  (0..1, eased; it builds and dies away over HERO.charge.riseS and fallS). */
+  charging: boolean;
+  charge: number;
   /** Camera shake amplitude in world units. */
   shake: number;
   /** 0..1 wind from the wings at the character (hair, coat, mist, embers). */
@@ -70,6 +76,9 @@ export function createDirector(): Director {
     flashBig: false,
     shadow: 0,
     igrisAt: null,
+    summonAt: null,
+    charging: false,
+    charge: 0,
     shake: 0,
     gust: 0,
     impactTime: -1,

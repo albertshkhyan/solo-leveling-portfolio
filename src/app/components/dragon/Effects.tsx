@@ -55,13 +55,17 @@ export function Atmosphere({ director, reducedMotion }: { director: Director; re
     // Handheld shake: layered sines read as organic, unlike random jitter.
     const t = clock.elapsedTime;
     const amp = reducedMotion ? 0 : shake;
-    // Dolly: back and in over the entrance, a kick from the touchdown, a lean into each roar.
+    // Dolly: back and in over the entrance, a kick from the touchdown, a lean into each roar and
+    // into the charge before a summon.
     const C = HERO.camera;
     const introT = director.time + director.introOffset;
     const landed = director.impactTime >= 0 ? impactEnvelope(INTRO.landAt + director.time - director.impactTime) : 0;
     const dolly = reducedMotion
       ? 0
-      : (director.introSkipped ? 0 : C.introPullBack * introDolly(introT)) + C.impactKick * landed - C.roarPushIn * director.roar;
+      : (director.introSkipped ? 0 : C.introPullBack * introDolly(introT)) +
+        C.impactKick * landed -
+        C.roarPushIn * director.roar -
+        HERO.charge.pushIn * director.charge;
     const drift = reducedMotion ? 0 : C.drift;
     camera.position.set(
       Math.sin(t * 47) * amp + Math.sin(t * 13) * amp * 0.6 + Math.sin(t * 0.23) * drift,

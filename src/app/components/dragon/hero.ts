@@ -344,6 +344,30 @@ export const HERO = {
     },
   },
 
+  /**
+   * The charge before the summon: while Summon is pointed at, held down on a touch screen, or
+   * focused, the scene gathers itself. His eyes flare, faint lightning flickers, and the pool Igris
+   * will rise from starts to glow where he will stand. Let go, and it dies away.
+   */
+  charge: {
+    /** Seconds to build to full, and to die away. */
+    riseS: 1.4,
+    fallS: 0.6,
+    /** After the click it holds this long (s), until the summon's own light is up (his eyes flare at
+     *  the word, Igris's pool opens), then dies away: no dip between the two. */
+    holdS: 1.0,
+    /** How far his eyes and their trail go toward the flare of ARISE at full charge (1 = all the way). */
+    eyes: 0.8,
+    /** Faint strikes, one every `every` seconds (a range), at most this bright (a summon strike is 1). */
+    every: [0.3, 0.8] as [number, number],
+    flash: 0.4,
+    /** Igris's pool: its glow as a share of its glow while he rises, and its size as a share of its radius. */
+    pool: 0.45,
+    poolSize: 0.7,
+    /** The camera leans in this far (world units along the view axis). */
+    pushIn: 0.1,
+  },
+
   /** The camera every layout is computed from (the character billboard uses it too). */
   camera: {
     z: 10,

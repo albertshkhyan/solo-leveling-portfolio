@@ -7,6 +7,7 @@ import ariseWordImage from '@/assets/arise-word-summon-shadow-army.webp';
 import ariseAudioUrl from '@/assets/audio/arise-solo-leveling.mp3';
 import { ErrorBoundary } from './ErrorBoundary';
 import { hasSeenIntro } from './dragon/introMemory';
+import { HERO } from './dragon/hero';
 import type { IgrisCall } from './dragon/DragonScene';
 import { containedImageRect } from './dragon/imageRect';
 import {
@@ -77,6 +78,11 @@ export function HeroSection() {
   const [sceneSummoned, setSceneSummoned] = useState(false);
   // Igris rises at ARISE: in the video when it plays, else in the live scene.
   const [igris, setIgris] = useState<IgrisCall>('down');
+  // Summon is charged while it is pointed at (on a touch screen, that is while a finger holds it
+  // down) or focused: the scene gathers itself for the summon (HERO.charge).
+  const [pointing, setPointing] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const charging = (pointing || focused) && !summoned;
   // The video downloaded ahead of the click (preloadVideo), and the address it is played from.
   const videoDownload = useRef<{ controller: AbortController; done: boolean } | null>(null);
   const videoBlobUrl = useRef<string | null>(null);
@@ -346,6 +352,7 @@ export function HeroSection() {
               summoned={sceneSummoned}
               actorsHidden={actorsHidden}
               igris={igris}
+              charging={charging}
               characterImg={characterRef}
               textColumn={textColumnRef}
               onCharacterReady={() => setCharacterInScene(true)}
@@ -500,23 +507,34 @@ export function HeroSection() {
               transition={{ duration: 0.6, delay: 0.5 }}
             >
               <motion.div className="group relative w-full sm:w-auto">
-                {/* Hover glow - behind button so it rings around edges, hidden when summoned */}
+                {/* Charge glow - behind button so it rings around edges, building with the scene's charge; hidden when summoned */}
                 {!summoned && (
                   <div
-                    className="absolute -inset-2 z-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-300 shadow-[0_0_30px_rgba(59,164,255,0.6)] pointer-events-none"
+                    className="absolute -inset-2 z-0 rounded-2xl shadow-[0_0_30px_rgba(59,164,255,0.6)] pointer-events-none"
+                    style={{
+                      opacity: charging ? 1 : 0,
+                      transition: `opacity ${(charging ? HERO.charge.riseS : HERO.charge.fallS) * 1000}ms ease`,
+                    }}
                     aria-hidden
                   />
                 )}
                 <motion.button
                   type="button"
                   onClick={handleSummonClick}
-                  onPointerEnter={preloadVideo}
-                  onPointerDown={preloadVideo}
-                  onFocus={preloadVideo}
+                  onPointerEnter={() => {
+                    setPointing(true);
+                    preloadVideo();
+                  }}
+                  onPointerLeave={() => setPointing(false)}
+                  onFocus={() => {
+                    setFocused(true);
+                    preloadVideo();
+                  }}
+                  onBlur={() => setFocused(false)}
                   aria-label={summoned ? 'Skills summoned' : 'Summon skills and scroll to skills section'}
                   disabled={summoned}
                   whileTap={summoned ? undefined : { scale: 0.97 }}
-                  className={`relative w-full sm:w-auto min-h-[44px] px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl font-medium overflow-hidden touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3BA4FF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0F1F] transition-all duration-300 ${
+                  className={`relative w-full sm:w-auto min-h-[44px] px-6 sm:px-8 py-3.5 sm:py-4 rounded-xl font-medium overflow-hidden touch-manipulation select-none [-webkit-touch-callout:none] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3BA4FF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0F1F] transition-all duration-300 ${
                     summoned
                       ? 'bg-[#3BA4FF]/40 text-white/90 cursor-default'
                       : 'bg-gradient-to-r from-[#3BA4FF] to-[#00E0FF] text-white hover:shadow-[0_0_30px_rgba(59,164,255,0.5)] cursor-pointer'
