@@ -184,14 +184,14 @@ export const HERO = {
   },
 
   /**
-   * The character: the 3D model public/models/jinwoo.glb (built by scripts/blender/jinwoo.py and jinwoo_rig.py), drawn
+   * The character: the 3D model public/models/jinwoo.glb (built by scripts/blender/wanderer.py), drawn
    * where his image sits in the page. He is cel shaded in his own colours with a light fixed to the
    * camera, so the scene's red lights do not stain him.
    */
   character: {
     /** The poster image's window in the model's own plane (metres from the point between his feet).
      *  Printed by the script as FRAME: copy it here when the model or the poster changes. */
-    frame: { left: -0.6311, right: 0.6497, bottom: -0.0792, top: 2.1008 },
+    frame: { left: -0.7242, right: 0.65, bottom: -0.1193, top: 2.2198 },
     /** He turns toward the pointer by up to this much, and sways this much on his own (degrees). */
     followDeg: 9,
     swayDeg: 0,
@@ -212,6 +212,25 @@ export const HERO = {
     /** His skeleton's clips: seconds to blend from the idle loop into ARISE on summon, and back out. */
     ariseBlendIn: 0.18,
     ariseBlendOut: 0.6,
+    /**
+     * His eyes' light, electric blue, and the energy that streams from his right one (EyeFlame.tsx),
+     * drawn as lights over the face so they show through the fringe.
+     */
+    eyes: {
+      /** Where they are: metres from between his feet, x to his left, y up, z toward the viewer (just inside the eyes). */
+      left: [-0.123, 1.764, 0.205] as [number, number, number],
+      right: [-0.184, 1.75, 0.196] as [number, number, number],
+      color: '#55c6ff',
+      /** Diameter of each eye's halo (metres), the slit's tilt (radians, outer corner up), and brightness. */
+      size: 0.05,
+      tilt: 0.2,
+      intensity: 0.6,
+      /** The trail: its length (metres) and brightness. */
+      trail: 0.36,
+      trailIntensity: 1.2,
+      /** How much brighter everything gets at the apex of ARISE (1 = twice as bright). */
+      flare: 1.2,
+    },
   },
 
   /** Lava glow between the chest scales; it swells with each breath (low on the breath in, high at the top). */
