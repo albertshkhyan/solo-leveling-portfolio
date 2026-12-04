@@ -21,6 +21,11 @@ export const SUMMON_VIDEO = {
   durationS: 4,
   /** Once playing, if it has not ended this long after its length (stalled), it is cut (ms). */
   stallGraceMs: 1500,
+  /**
+   * Once the live scene is drawn, the video is downloaded ahead of the click when the browser is
+   * next idle, or after this at the latest (ms).
+   */
+  preloadWithinMs: 3000,
   /** Only where the text sits beside the character. */
   minWidth: 768,
   /** The frame's left share that the render keeps empty for the text (LEFT_FREE in summon.py). */
@@ -32,6 +37,33 @@ export const SUMMON_VIDEO = {
    */
   textMarginPx: 0,
 };
+
+/**
+ * The video's files in the order the element tries them, with the type each is tested for: Safari
+ * takes the HEVC (it plays QuickTime), the others report no support for it and take the VP9.
+ */
+export const SUMMON_VIDEO_SOURCES = [
+  { src: SUMMON_VIDEO.hevc, type: 'video/quicktime; codecs="hvc1"' },
+  { src: SUMMON_VIDEO.webm, type: 'video/webm; codecs="vp9"' },
+] as const;
+
+/** The file `video` plays of those: the first whose type it can play, the element's own choice. */
+export function summonVideoSource(video: HTMLVideoElement) {
+  return SUMMON_VIDEO_SOURCES.find((source) => video.canPlayType(source.type) !== '');
+}
+
+/**
+ * Whether the browser asks to spare the visitor's data: Save-Data is on, or the connection is
+ * slower than 4G, where the 4 to 9 MB download would rarely finish in time to be used anyway.
+ * Only Chromium tells; elsewhere this is false.
+ */
+export function sparesData(): boolean {
+  const { connection } = navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  };
+  if (!connection) return false;
+  return !!connection.saveData || (connection.effectiveType !== undefined && connection.effectiveType !== '4g');
+}
 
 export interface VideoBox {
   left: number;

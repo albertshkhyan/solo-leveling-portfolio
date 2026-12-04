@@ -1,5 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { SUMMON_VIDEO, placeSummonVideo, videoClearsText } from './summonVideo';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  SUMMON_VIDEO,
+  SUMMON_VIDEO_SOURCES,
+  placeSummonVideo,
+  sparesData,
+  summonVideoSource,
+  videoClearsText,
+} from './summonVideo';
 
 describe('placeSummonVideo', () => {
   const container = new DOMRect(0, 0, 1920, 1080);
@@ -44,5 +51,36 @@ describe('videoClearsText', () => {
 
   it('does not for a box that could not be measured', () => {
     expect(videoClearsText({ left: NaN, top: NaN, width: NaN, height: NaN }, 100)).toBe(false);
+  });
+});
+
+describe('summonVideoSource', () => {
+  const playing = (types: string[]) =>
+    ({ canPlayType: (type: string) => (types.includes(type) ? 'probably' : '') }) as HTMLVideoElement;
+
+  it("takes the first file the element can play, as the element's own choice does", () => {
+    const [hevc, webm] = SUMMON_VIDEO_SOURCES;
+    expect(summonVideoSource(playing([hevc.type, webm.type]))).toBe(hevc);
+    expect(summonVideoSource(playing([webm.type]))).toBe(webm);
+    expect(summonVideoSource(playing([]))).toBeUndefined();
+  });
+});
+
+describe('sparesData', () => {
+  const setConnection = (connection: object | undefined) =>
+    Object.defineProperty(navigator, 'connection', { value: connection, configurable: true });
+  afterEach(() => setConnection(undefined));
+
+  it('is false where the browser does not tell', () => {
+    expect(sparesData()).toBe(false);
+  });
+
+  it('is true with Save-Data on, or below 4G', () => {
+    setConnection({ saveData: false, effectiveType: '4g' });
+    expect(sparesData()).toBe(false);
+    setConnection({ saveData: true, effectiveType: '4g' });
+    expect(sparesData()).toBe(true);
+    setConnection({ saveData: false, effectiveType: '3g' });
+    expect(sparesData()).toBe(true);
   });
 });
