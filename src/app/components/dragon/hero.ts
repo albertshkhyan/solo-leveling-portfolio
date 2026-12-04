@@ -213,6 +213,80 @@ export const HERO = {
     ariseBlendIn: 0.18,
     ariseBlendOut: 0.6,
     /**
+     * The ARISE gesture of the still model: a second model of him in the summoning pose, arm out
+     * (public/models/jinwoo-arise.glb, built by scripts/blender/pose.py), which a sweep of shadow
+     * changes him into at the word (ARISE_POSE in choreography.ts). He keeps the pose until he is
+     * clicked, which calls up the System (`system` below).
+     */
+    arise: {
+      /**
+       * The band of shadow around the sweep (metres): over it the standing model dissolves away, in
+       * a dither, as the pose dissolves in beneath, that much ahead of it (`margin`) so no pixel is
+       * left with neither. How ragged the sweep's edge is (metres), and the glow of the line of
+       * light at its middle.
+       */
+      band: 0.5,
+      margin: 0.08,
+      ragged: 0.1,
+      edgeGlow: 2.5,
+      /** Where the pose's eyes are (its EYES line), as `eyes` below: the lights move there with the sweep. */
+      eyes: {
+        left: [-0.1, 1.76, 0.305] as [number, number, number],
+        right: [-0.188, 1.75, 0.273] as [number, number, number],
+      },
+      /**
+       * The motes of shadow the sweep sheds as it passes (Motes.tsx): how many a second, how long
+       * each lives (s), its size (metres) and its colours, bright when it leaves him and dark as it
+       * fades, and how far it rises (m/s) and drifts.
+       */
+      motes: {
+        rate: 420,
+        life: 1.1,
+        size: 0.028,
+        bright: '#9d7bff',
+        dark: '#120a2a',
+        rise: [0.2, 0.7] as [number, number],
+        drift: 0.18,
+      },
+    },
+    /**
+     * The System (the status window of the story): a third model of him holding his phone out
+     * (public/models/jinwoo-system.glb, built by scripts/blender/pose.py, `system`), which the sweep
+     * changes him into when he is clicked after ARISE (SYSTEM_POSE in choreography.ts). The phone's
+     * screen is drawn by the website (systemScreen.ts, from src/data/systemStatus.ts) over the model's.
+     */
+    system: {
+      /** Where this pose's eyes are (its EYES line). */
+      eyes: {
+        left: [-0.008, 1.745, 0.293] as [number, number, number],
+        right: [-0.081, 1.748, 0.315] as [number, number, number],
+      },
+      /**
+       * The phone's screen on the model (its SCREEN line: metres from between his feet, x to his
+       * left, y up, z toward the viewer): its centre, its axes, its size with the bezel, how much
+       * of that the drawn screen leaves (`inset`, a share of each side) and how far it floats above
+       * the model's own (`lift`, metres), and how much the cyan of the window glows (blooms).
+       */
+      screen: {
+        center: [0.2331, 1.3263, 0.8435] as [number, number, number],
+        up: [0.1179, 0.9752, 0.1875] as [number, number, number],
+        right: [0.993, -0.1163, -0.0198] as [number, number, number],
+        width: 0.467,
+        height: 0.676,
+        inset: 0.055,
+        lift: 0.006,
+        glow: 1.6,
+      },
+    },
+    /**
+     * The wind in his coat and hair (the models' COLOR_0 alpha says how far each vertex goes): a
+     * steady breeze, and the gusts of the dragon's wings and of the power he gathers (metres).
+     */
+    wind: {
+      breeze: 0.02,
+      gust: 0.05,
+    },
+    /**
      * His eyes' light, electric blue, and the energy that streams from his right one (EyeFlame.tsx),
      * drawn as lights over the face so they show through the fringe.
      */
@@ -251,6 +325,12 @@ export const HERO = {
     /** Where that would put him over the text column (or, on phones, off the screen), he moves in
      *  behind the character, keeping this gap from it (fraction of the viewport width). */
     textGap: 0.02,
+    /**
+     * His master's shadow, which reaches along the ground from the character's feet to the pool
+     * before he rises (IGRIS_RISE.reach): how far toward the pool's centre it goes (1 = all the way),
+     * its width there and at the feet (metres, and a share of that), and the glow at its creeping edge.
+     */
+    reach: { to: 0.95, width: 1.1, narrow: 0.4, glow: 2 },
     light: [-0.45, 0.5, 0.75] as [number, number, number],
     shadeAt: 0.12,
     shade: '#4b4d8c',

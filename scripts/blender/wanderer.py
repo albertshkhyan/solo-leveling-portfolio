@@ -6,17 +6,18 @@ This script
   1. welds the mesh and drops stray fragments,
   2. darkens the creases in COLOR_0, like inked lines, so folds still read as drawn lines under
      flat cel shading (the website multiplies the texture by it),
-  3. reduces it to a web-sized mesh, keeping the UVs,
-  4. stands it on z = 0 facing -Y (that is +Z, toward the viewer, in the browser) and exports a GLB
-     with only the base colour texture,
-  5. renders a transparent poster through the hero camera (the page shows it until WebGL starts).
+  3. stands it on z = 0 facing -Y (that is +Z, toward the viewer, in the browser),
+  4. writes into COLOR_0's alpha how much the wind moves each vertex (the hem of his coat, his hair),
+  5. reduces it to a web-sized mesh, keeping the UVs, and exports a GLB with only the base colour texture,
+  6. renders a transparent poster through the hero camera (the page shows it until WebGL starts).
 
   blender -b --factory-startup --python scripts/blender/wanderer.py -- path/to/wanderer.glb OUT_DIR [review]
 
 Writes OUT_DIR/jinwoo.glb (then shrink its texture and compress it with gltf-transform: see
-README.md) and OUT_DIR/jinwoo-poster.png, and with `review` four views to OUT_DIR/review/. The log
-ends with the FRAME line for HERO.character.frame and the EYES line for HERO.character.eyes
-(src/app/components/dragon/hero.ts). Coordinates in this file are the source model's own: it is
+README.md) and OUT_DIR/jinwoo-poster.png, and with `review` four views to OUT_DIR/review/ (and four
+of the wind's weights, wind-*.png). The log ends with the FRAME line for HERO.character.frame, the
+EYES line for HERO.character.eyes (src/app/components/dragon/hero.ts), and the SOLES line for
+arise.py, which stands his other pose on the same spot. Coordinates in this file are the source model's own: it is
 1.9 tall, centred on the origin, z up, facing -y.
 """
 import bpy, bmesh, math, os, sys
@@ -27,6 +28,7 @@ from mathutils.bvhtree import BVHTree
 TARGET_FACES = 160000  # triangles in the exported model
 INK = 0.45             # how dark the creases are inked (0 = not at all)
 SCALE = 1.0            # metres per source unit: the generation stands 1.9 tall
+WIND_SMOOTH = 3        # rings of vertices the wind's weights are smoothed over
 HEADROOM = 0.10        # empty space above his head in the poster, as a share of his height
 POSTER_ASPECT = 819 / 1394   # width / height of the poster: the box the page's layout is built around
 HERO_FOV = 38.0        # HERO.camera.fovDeg: he fills its height on a desktop screen
@@ -173,7 +175,59 @@ def stand(ob):
     co *= SCALE
     me.vertices.foreach_set('co', co.ravel())
     me.update()
+    print('SOLES', soles(co))
     return moved
+
+
+def soles(co):
+    """The point between the soles: the middle of what lies within 3 cm of the ground (metres, x and y)."""
+    low = co[co[:, 2] < co[:, 2].min() + 0.03]
+    return [round(float(low[:, 0].mean()), 4), round(float(low[:, 1].mean()), 4)]
+
+
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def wind(ob):
+    """COLOR_0's alpha: how much the wind moves each vertex, 0 = fixed, 1 = the hem of his coat and
+    the tips of his hair (the website's vertex shader sways them by it). The mesh is one fused
+    surface, so the coat is told from the legs by where it hangs, beside and behind the body between
+    the calves and the hips (a leg stepping forward is not the coat), and the hair by lying above his
+    eyes. Metres, standing (after stand())."""
+    me = ob.data
+    co, _, ed = arrays(me)
+    h = co[:, 2]
+    H = h.max()   # the top of his head (his hand, raised, stays below it)
+    # His axis: the middle of his hips, where the coat is close to him (his chest leans ahead of his legs).
+    hips = co[(h > 0.45 * H) & (h < 0.55 * H)]
+    cx, cy = hips[:, 0].mean(), hips[:, 1].mean()
+    beside = smoothstep(0.08 * H, 0.14 * H, np.abs(co[:, 0] - cx))
+    behind = smoothstep(0.07 * H, 0.12 * H, co[:, 1] - cy)   # the front faces -y
+    # The coat's skirt: fullest at the hem (above the shoes), nothing by the hips.
+    coat = smoothstep(0.1 * H, 0.22 * H, h) * (1 - smoothstep(0.32 * H, 0.5 * H, h)) * np.maximum(beside, behind)
+    # The hair: above the eyes (0.15 m under the top of his head on this model), the back and top more than the fringe.
+    eye_h = H - 0.15
+    head = co[h > eye_h - 0.1]
+    hy = head[:, 1].mean()
+    hair = smoothstep(eye_h + 0.02, eye_h + 0.14, h) * (0.45 + 0.55 * smoothstep(-0.03, 0.03, co[:, 1] - hy))
+    w = np.maximum(coat, hair)
+    for _ in range(WIND_SMOOTH):   # smoothed over the surface, so nothing tears
+        s = np.zeros(len(co))
+        cnt = np.zeros(len(co))
+        np.add.at(s, ed[:, 0], w[ed[:, 1]])
+        np.add.at(s, ed[:, 1], w[ed[:, 0]])
+        np.add.at(cnt, ed[:, 0], 1)
+        np.add.at(cnt, ed[:, 1], 1)
+        w = 0.5 * w + 0.5 * s / np.maximum(cnt, 1)
+    col = me.color_attributes['Col']
+    rgba = np.empty(len(co) * 4)
+    col.data.foreach_get('color', rgba)
+    rgba = rgba.reshape(-1, 4)
+    rgba[:, 3] = w
+    col.data.foreach_set('color', rgba.ravel())
+    print('WIND', int((w > 0.3).sum()), 'of', len(co), 'vertices in the wind; eyes taken at', round(float(eye_h), 3))
 
 
 def eyes(ob, moved):
@@ -278,8 +332,8 @@ def setup_look(ob, image):
     mod.material_offset = 1
 
 
-def review(ob, out):
-    """Four views in the website's look."""
+def review(ob, out, prefix=''):
+    """Four views in the website's look (or in whatever material he wears)."""
     sc = bpy.context.scene
     os.makedirs(out, exist_ok=True)
     co = np.empty(len(ob.data.vertices) * 3)
@@ -297,9 +351,22 @@ def review(ob, out):
                           ('left', (10, 0, 0), (90, 0, 90)), ('right', (-10, 0, 0), (90, 0, -90))]:
         cam.location = c + Vector(at)
         cam.rotation_euler = [math.radians(r) for r in rot]
-        sc.render.filepath = os.path.join(out, name + '.png')
+        sc.render.filepath = os.path.join(out, prefix + name + '.png')
         bpy.ops.render.render(write_still=True)
     sc.camera = keep
+
+
+def review_wind(ob, out):
+    """The same four views showing the wind's weights, white where the wind moves him."""
+    m, nt, em = emission_material('windview')
+    attr = nt.nodes.new('ShaderNodeAttribute')
+    attr.attribute_name = 'Col'
+    nt.links.new(attr.outputs['Alpha'], em.inputs['Color'])
+    worn = [ob.data.materials[i] for i in range(len(ob.data.materials))]
+    ob.data.materials[0] = m
+    review(ob, out, 'wind-')
+    for i, w in enumerate(worn):
+        ob.data.materials[i] = w
 
 
 def poster(ob, path, height=1394, margin=0.012, headroom=HEADROOM):
@@ -348,13 +415,15 @@ def main():
     ob = load(src)
     image = base_colour(ob)
     ink(ob)
-    reduce(ob)
     moved = stand(ob)
+    wind(ob)
+    reduce(ob)
     export(ob, os.path.join(out, 'jinwoo.glb'))
     eyes(ob, moved)
     setup_look(ob, image)
     if len(args) > 2 and args[2] == 'review':
         review(ob, os.path.join(out, 'review'))
+        review_wind(ob, os.path.join(out, 'review'))
     poster(ob, os.path.join(out, 'jinwoo-poster.png'))
 
 

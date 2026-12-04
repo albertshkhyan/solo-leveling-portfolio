@@ -1,28 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  INTRO,
-  SETTLED_TIME,
-  introDolly,
-  wingFold,
-  ambientFlash,
-  flapRate,
-  flashEnvelope,
-  flightProgress,
-  impactEnvelope,
-  landingDip,
-  ROAR,
-  roarOpenness,
-  roarTurn,
-  smoothstep,
-  wingWeights,
-  idleMove,
-  flyAway,
-  eyeGlow,
-  fireBreath,
-  IGRIS_RISE,
-  igrisRise,
-  chargeFlicker,
-} from './choreography';
+import { INTRO, SETTLED_TIME, introDolly, wingFold, ambientFlash, flapRate, flashEnvelope, flightProgress, impactEnvelope, landingDip, ROAR, roarOpenness, roarTurn, smoothstep, wingWeights, idleMove, flyAway, eyeGlow, fireBreath, IGRIS_RISE, igrisRise, chargeFlicker, ARISE_POSE, arisePose, SYSTEM_POSE, poseSweep, systemPose } from './choreography';
 
 describe('dragon choreography', () => {
   it('beats happen in order', () => {
@@ -223,5 +200,53 @@ describe('chargeFlicker', () => {
     const full = sample(1);
     const half = sample(0.5);
     full.forEach((v, i) => expect(half[i]).toBeCloseTo(v / 2));
+  });
+});
+
+describe('arisePose', () => {
+  const [u0, u1] = ARISE_POSE.up;
+
+  it('shows none of the pose before the sweep starts', () => {
+    expect(arisePose(-1)).toMatchObject({ sweep: -1, posed: false, flare: 0 });
+    expect(arisePose(u0 - 0.01).posed).toBe(false);
+  });
+
+  it('sweeps up over him to the word, then holds', () => {
+    expect(arisePose(u0).sweep).toBeLessThan(0);
+    const mid = arisePose((u0 + u1) / 2);
+    expect(mid.posed).toBe(true);
+    expect(mid.sweep).toBeGreaterThan(0.2);
+    expect(mid.sweep).toBeLessThan(0.8);
+    const held = arisePose(u1 + 5);
+    expect(held.posed).toBe(true);
+    expect(held.sweep).toBeGreaterThan(1);
+    expect(held.flare).toBe(1);
+  });
+
+  it('flares the eyes with the sweep', () => {
+    expect(arisePose(u0).flare).toBe(0);
+    expect(arisePose(u1).flare).toBe(1);
+  });
+});
+
+describe('poseSweep', () => {
+  it('runs from under his feet to over his head between the two times', () => {
+    expect(poseSweep(0, [1, 2])).toMatchObject({ sweep: -1, posed: false, progress: 0 });
+    expect(poseSweep(1, [1, 2]).sweep).toBeCloseTo(-0.25);
+    expect(poseSweep(1.5, [1, 2]).sweep).toBeCloseTo(-0.25 + 1.45 * 0.5);
+    expect(poseSweep(2, [1, 2])).toMatchObject({ sweep: 1.2, posed: true, progress: 1 });
+    expect(poseSweep(9, [1, 2]).sweep).toBe(1.2);
+  });
+});
+
+describe('systemPose', () => {
+  const [u0, u1] = SYSTEM_POSE.up;
+
+  it('is the sweep into the phone pose, soon after the click, and holds', () => {
+    expect(u0).toBeGreaterThanOrEqual(0);
+    expect(u1 - u0).toBeLessThan(1);
+    expect(systemPose(-0.1).posed).toBe(false);
+    expect(systemPose((u0 + u1) / 2).posed).toBe(true);
+    expect(systemPose(u1 + 10).sweep).toBeGreaterThan(1);
   });
 });

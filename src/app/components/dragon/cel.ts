@@ -73,6 +73,48 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/** A loaded figure's body: its skinned mesh if it has one, else its first mesh. */
+export function findBody(scene: THREE.Object3D): THREE.Mesh | null {
+  let skinned: THREE.SkinnedMesh | null = null;
+  let plain: THREE.Mesh | null = null;
+  scene.traverse((o) => {
+    if (!skinned && (o as THREE.SkinnedMesh).isSkinnedMesh) skinned = o as THREE.SkinnedMesh;
+    else if (!plain && (o as THREE.Mesh).isMesh) plain = o as THREE.Mesh;
+  });
+  return skinned ?? plain;
+}
+
+/**
+ * From a figure's mesh space (quantised, in the compressed file, so not metres) to metres from
+ * between its feet and back, and its height and how far it reaches to its right (the screen's left)
+ * in those metres.
+ */
+export interface FigureSpace {
+  toRoot: THREE.Matrix4;
+  toMesh: THREE.Matrix3;
+  height: number;
+  left: number;
+}
+
+const _bounds = new THREE.Box3();
+
+export function figureSpace(scene: THREE.Object3D, body: THREE.Mesh | null): FigureSpace {
+  const toRoot = new THREE.Matrix4();
+  const toMesh = new THREE.Matrix3();
+  let height = 2;
+  let left = -0.6;
+  if (body) {
+    scene.updateMatrixWorld(true);
+    toRoot.copy(scene.matrixWorld).invert().multiply(body.matrixWorld);
+    toMesh.setFromMatrix4(toRoot).invert();
+    body.geometry.computeBoundingBox();
+    _bounds.copy(body.geometry.boundingBox!).applyMatrix4(toRoot);
+    height = _bounds.max.y;
+    left = _bounds.min.x;
+  }
+  return { toRoot, toMesh, height, left };
+}
+
 /** The plane the character stands in: its origin (the point between his feet), its axes (facing the camera), and world units per metre. */
 export interface PosterFrame {
   origin: THREE.Vector3;

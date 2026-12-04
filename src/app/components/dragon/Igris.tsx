@@ -406,7 +406,7 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion }: Ig
     const at = director.igrisAt;
     const charge = reducedMotion ? 0 : director.charge;
 
-    // He is placed even before he is summoned: his pool shows while Summon is charged.
+    // He is placed even before he is summoned: his master's shadow reaches to where he will rise.
     // Where the summon video leaves him: his feet seen in the character's plane...
     const P = I.place;
     fitPosterFrame(s, baseCamera, frame);
@@ -429,6 +429,7 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion }: Ig
     g.quaternion.copy(frame.quaternion).multiply(_yaw);
     const scale = frame.scale * P.scale * k;
     g.scale.setScalar(scale);
+    director.igrisFeet.copy(g.position);
     g.visible = at !== null || charge > 0.001;
     if (!g.visible) return;
 

@@ -68,9 +68,11 @@ to pose and preview without exporting. All angles are in SETTINGS at the top of 
 "Shadowblade Wanderer", a textured model generated with Meshy AI (see `ATTRIBUTIONS.md`): one fused
 mesh of 850k triangles with a base colour, normal and roughness texture, no rig. The script welds
 it and drops crumbs, darkens the creases in the vertex colours (`INK`) so folds still read as drawn
-lines under the website's flat cel shading (which multiplies the texture by them), reduces it to
-`TARGET_FACES` triangles keeping the UVs, stands it on the floor facing forward, exports a GLB with
-only the base colour texture, and renders the poster through the hero camera.
+lines under the website's flat cel shading (which multiplies the texture by them), stands it on the
+floor facing forward, writes into the vertex colours' alpha how much the wind moves each vertex
+(`wind`: the hem of his coat and his hair, found by where they hang; the website's vertex shader
+sways them by it), reduces it to `TARGET_FACES` triangles keeping the UVs, exports a GLB with only
+the base colour texture, and renders the poster through the hero camera.
 
 ```bash
 blender -b --factory-startup --python scripts/blender/wanderer.py -- path/to/wanderer.glb OUT_DIR review
@@ -80,7 +82,8 @@ npx @gltf-transform/cli meshopt OUT_DIR/b.glb public/models/jinwoo.glb
 cwebp -q 82 -alpha_q 100 -exact OUT_DIR/jinwoo-poster.png -o src/assets/jinwoo-poster.webp
 ```
 
-`review` renders four views in the website's look to `OUT_DIR/review/`. Then:
+`review` renders four views in the website's look to `OUT_DIR/review/`, and four of the wind's
+weights (`wind-*.png`: white where the wind moves him; the feet and the face must stay black). Then:
 
 - Copy the `FRAME {...}` line the script prints into `HERO.character.frame`
   (`src/app/components/dragon/hero.ts`). It is the poster's window around the model, and is what
@@ -94,7 +97,42 @@ The poster keeps the old artwork's proportions (`POSTER_ASPECT`) because the pag
 built around that box, and leaves `HEADROOM` above his head for the navigation bar. The look of
 the live model (light, shadow tint, sheen, rim, outline) is set in `HERO.character`, not in Blender.
 The model has no skeleton, so the website's `idle` and `arise` clips do not play; `Character.tsx`
-still plays them from a model that has them.
+still plays them from a model that has them. Instead, ARISE is a second model (below).
+
+## The other poses: ARISE and the System
+
+`pose.py` builds his other poses from further Meshy AI generations of the same character (see
+`ATTRIBUTIONS.md`), with the same steps as `wanderer.py`, each stood on the same spot
+(`STAND_SOLES`: the `SOLES` line `wanderer.py` prints) so the website can change one into the
+next in place: a sweep of shadow passes up him and behind it he is in the next pose
+(`poseSweep` in `choreography.ts`; the look of the sweep in `HERO.character.arise`).
+
+- `arise` — `public/models/jinwoo-arise.glb` from "Shadow Summoner": his arm out, commanding.
+  Shown at the summon (`ARISE_POSE`), kept until he is clicked.
+- `system` — `public/models/jinwoo-system.glb` from "Shadow Developer": holding his phone out.
+  Shown when he is clicked after ARISE (`SYSTEM_POSE`), and kept. The website draws the System's
+  status window over the phone's screen (`systemScreen.ts`, from `src/data/systemStatus.ts`),
+  so the generation's own screen is never seen.
+
+```bash
+blender -b --factory-startup --python scripts/blender/pose.py -- path/to/generation.glb OUT_DIR POSE review
+npx @gltf-transform/cli resize --width 1024 --height 1024 OUT_DIR/jinwoo-POSE.glb OUT_DIR/a.glb
+npx @gltf-transform/cli webp --quality 85 OUT_DIR/a.glb OUT_DIR/b.glb
+npx @gltf-transform/cli meshopt OUT_DIR/b.glb public/models/jinwoo-POSE.glb
+```
+
+The log ends with `HEAD`, where his head and face are: set the pose's `eyes` in `POSES` from it
+(about 0.03 m above the nose and 0.03 m either side; check on `review/front.png`), then probe
+their depth on the written file:
+
+```bash
+blender -b --factory-startup --python scripts/blender/pose.py -- OUT_DIR/jinwoo-POSE.glb OUT_DIR POSE probe
+```
+
+Copy the `EYES` line into `HERO.character.<pose>.eyes` (the eye lights move there with the sweep),
+and for `system` the `SCREEN` line into `HERO.character.system.screen`: the phone's screen, found
+as the flat face toward the viewer out in front of him (`PHONE_REGION`). Then bump the pose's
+`?v=` in `ARISE_MODEL_URL` or `SYSTEM_MODEL_URL` (`src/app/components/dragon/Character.tsx`).
 
 # Igris (the shadow knight who rises at ARISE)
 

@@ -269,6 +269,8 @@ export const IGRIS_RISE = {
   /** When the smoke and the sparks are born. */
   smoke: [videoFrame(26), videoFrame(82)] as const,
   motes: [videoFrame(22), videoFrame(88)] as const,
+  /** Before that, his master's shadow reaches along the ground to where the pool opens. */
+  reach: [videoFrame(13), videoFrame(28)] as const,
 } as const;
 
 export interface IgrisRiseState {
@@ -303,4 +305,56 @@ export function igrisRise(t: number): IgrisRiseState {
     eyes,
     eyeFlare: eyes * (1 - smoothstep(e + 2 / 30, e + 10 / 30, t)),
   };
+}
+
+/**
+ * A sweep of shadow passing up a still character (no skeleton): behind it he is in his next pose,
+ * another model (Character.tsx). `up` is when it starts and ends, in seconds since the call; it runs
+ * from under his feet to over his head (-0.25 to 1.2 of his height), so his whole figure is crossed.
+ */
+export interface PoseSweep {
+  /** The sweep's height as a share of his height (below it he is in the next pose): under 0 and
+   *  over 1 are off him either way; -1 while the next pose is not shown at all. */
+  sweep: number;
+  /** Whether any of the next pose shows. */
+  posed: boolean;
+  /** 0..1: how far the sweep has run. */
+  progress: number;
+}
+
+export function poseSweep(t: number, up: readonly [number, number]): PoseSweep {
+  const progress = smoothstep(up[0], up[1], t);
+  const posed = t >= up[0];
+  return { sweep: posed ? -0.25 + 1.45 * progress : -1, posed, progress };
+}
+
+/**
+ * ARISE: the sweep into the summoning pose (public/models/jinwoo-arise.glb), in seconds since the
+ * summon started: the page shows ARISE at 1 s, and the sweep ends on the flash then (SUMMON.flashAt).
+ * He keeps the pose until he is clicked, which calls up the System.
+ */
+export const ARISE_POSE = {
+  up: [0.4, 0.95] as const,
+} as const;
+
+export interface ArisePoseState extends PoseSweep {
+  /** 0..1: how much his eyes flare: up with the sweep, then held. */
+  flare: number;
+}
+
+export function arisePose(t: number): ArisePoseState {
+  const p = poseSweep(t, ARISE_POSE.up);
+  return { ...p, flare: p.progress };
+}
+
+/**
+ * The System: the sweep into him holding his phone out (public/models/jinwoo-system.glb), in
+ * seconds since he was clicked after ARISE. The phone's screen comes on as the sweep passes it.
+ */
+export const SYSTEM_POSE = {
+  up: [0.05, 0.75] as const,
+} as const;
+
+export function systemPose(t: number): PoseSweep {
+  return poseSweep(t, SYSTEM_POSE.up);
 }
