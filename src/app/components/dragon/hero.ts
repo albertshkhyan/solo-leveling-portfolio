@@ -48,6 +48,17 @@ export const HERO = {
     followPitchDeg: 7,
     /** Seconds between blinks of the eye glow. */
     blinkEvery: 4.7,
+    /** A lightning strike makes it look up toward the bolt: this far to that side and up (degrees),
+     *  held this long after the flash (seconds) before it looks back. */
+    strikeDeg: 10,
+    strikeLiftDeg: 6,
+    strikeHoldS: 1.2,
+    /** Now and then (every 14–22 s or so) it settles its wings: they ease this far toward the
+     *  landing spread (0..1) and fold again. */
+    wingSettle: 0.35,
+    wingSettleEvery: [14, 22] as [number, number],
+    /** Standing quiet, its bones are posed every other frame (it is far back: the half rate does not show). */
+    halfRate: true,
   },
 
   /**
@@ -66,7 +77,8 @@ export const HERO = {
   },
 
   /**
-   * The storm behind everything: heavy red-black clouds and red lightning. Lightning is the only
+   * The storm behind everything: heavy indigo-black clouds and violet lightning (red is kept for the
+   * dragon's veins and edges, so it stands out against a cold sky). Lightning is the only
    * strong light, so between strikes the dragon is close to a silhouette. Visitors who ask for
    * reduced motion get the clouds without the lightning.
    */
@@ -75,9 +87,9 @@ export const HERO = {
     cloudDensity: 0.8,
     cloudSpeed: 1,
     /** Thick cloud, thin cloud edges, and the glow low on the horizon. */
-    cloudDark: '#120507',
-    cloudEdge: '#3d0a0e',
-    cloudGlow: '#7a1414',
+    cloudDark: '#05070f',
+    cloudEdge: '#121a3a',
+    cloudGlow: '#263a80',
     lightning: {
       /** Shortest and longest wait between strikes (seconds), and how often a second one follows at once. */
       every: [1, 3] as [number, number],
@@ -87,20 +99,20 @@ export const HERO = {
       /** The strike that lands with the dragon: this many times brighter. */
       landingStrike: 1.6,
       /** Hot centre of a bolt, and the glow round it. */
-      core: '#ffd0c0',
-      glow: '#ff1a1a',
+      core: '#e4e8ff',
+      glow: '#6a4cff',
       /** How many different bolt shapes are drawn (one in three runs sideways inside the clouds). */
       bolts: 6,
       /** Bolts stay out of this fraction of the frame on the left, where the text is. */
       keepClearLeft: 0.4,
       /** How strongly a strike lights the dragon's edges, and how much brighter the embers get. */
-      rim: 2.2,
+      rim: 1.1,
       emberBoost: 1.5,
     },
     /** The dragon's steady edge glow between strikes (0 = pure silhouette). */
-    restRim: 0.3,
+    restRim: 0.18,
     /** How much the wing membranes glow between strikes, so the spread wings read against the sky. */
-    wingGlow: 0.7,
+    wingGlow: 0.5,
   },
 
   /** Scrolling down the page: the dragon opens its wings and flies up out of the frame; scrolling
@@ -116,6 +128,11 @@ export const HERO = {
 
   /** The roar on the "Summon" button: how far the wings swing open (0 = stay folded, 1 = landing spread). */
   summonWings: 0.85,
+
+  /** How brightly the roar lights the dragon (its lava, edges, glow and the light in its mouth;
+   *  1 = full). Low: it stands behind the heading, which a bright roar there competes with. The
+   *  summon video's roar is toned down to match (MOUTH_LIGHT, CHEST_LIGHT, MOUTH_GLOW in summon.py). */
+  roarGlow: 0.4,
 
   /** Extra cinematic effects. */
   fx: {
@@ -165,9 +182,10 @@ export const HERO = {
       light: 60,
       smoke: 1,
     },
-    /** Mist banked round its feet, so it rises out of the haze: opacity (0 = none) and how high it
-     *  reaches, as a fraction of the width of its stance. */
-    feetMist: { opacity: 0.6, height: 0.5 },
+    /** Mist banked round its feet, so it rises out of the haze: opacity at the ground (0 = none;
+     *  it thins out upward) and how high it reaches, as a fraction of its chest's height (0.4 = about
+     *  its knees). Thick and high, it washes out the legs. */
+    feetMist: { opacity: 0.15, height: 0.4 },
   },
 
   /** Anime look, to match the drawn character: flat shading tones and an ink outline. */
@@ -191,7 +209,7 @@ export const HERO = {
   character: {
     /** The poster image's window in the model's own plane (metres from the point between his feet).
      *  Printed by the script as FRAME: copy it here when the model or the poster changes. */
-    frame: { left: -0.7242, right: 0.65, bottom: -0.1193, top: 2.2198 },
+    frame: { left: -0.7064, right: 0.6314, bottom: -0.1133, top: 2.1638 },
     /** He turns toward the pointer by up to this much, and sways this much on his own (degrees). */
     followDeg: 9,
     swayDeg: 3,
@@ -292,8 +310,8 @@ export const HERO = {
      */
     eyes: {
       /** Where they are: metres from between his feet, x to his left, y up, z toward the viewer (just inside the eyes). */
-      left: [-0.123, 1.764, 0.205] as [number, number, number],
-      right: [-0.184, 1.75, 0.196] as [number, number, number],
+      left: [-0.123, 1.719, 0.205] as [number, number, number],
+      right: [-0.184, 1.705, 0.196] as [number, number, number],
       color: '#55c6ff',
       /** Diameter of each eye's halo (metres), the slit's tilt (radians, outer corner up), and brightness. */
       size: 0.05,
@@ -323,7 +341,7 @@ export const HERO = {
      * metre of him looks there, how far behind the character he really stands (metres: it only
      * decides what hides what), and his turn (degrees, + toward his left).
      */
-    place: { x: -0.7968, y: 0.0893, scale: 0.8214, behind: 1.0, yawDeg: 0 },
+    place: { x: -0.7968, y: 0.0893, scale: 0.8214, behind: 1.0, yawDeg: -10 },
     /** Where that would put him over the text column (or, on phones, off the screen), he moves in
      *  behind the character, keeping this gap from it (fraction of the viewport width). */
     textGap: 0.02,
@@ -373,9 +391,11 @@ export const HERO = {
      * the next model keeps ahead of it, how ragged its edge is, and the glow of its line of light.
      */
     kneel: {
+      /** Whether his eyes glow while he kneels (off: they light as the sweep stands him up). */
+      eyesLit: false,
       eyes: {
-        left: [0.082, 1.023, 0.455] as [number, number, number],
-        right: [0.032, 0.992, 0.475] as [number, number, number],
+        left: [0.05, 1.03, 0.164] as [number, number, number],
+        right: [-0.008, 1.016, 0.16] as [number, number, number],
       },
       band: 0.5,
       margin: 0.08,
@@ -398,7 +418,11 @@ export const HERO = {
       tip: '#3BA4FF',
       climb: 1.2,
       scale: 4.5,
+      /** Under the pointer (he is one of the army's summons): this much brighter (1 = twice). */
+      focus: 1.4,
     },
+    /** Under the pointer: his edge light rises by this much. */
+    focusRim: 1.3,
     /**
      * His idle, once he stands: a guardian, alive but disciplined. The slow sway (degrees), the
      * breath (how much taller he gets at the top of one, as a share; seconds per breath) and the
@@ -453,30 +477,164 @@ export const HERO = {
     /** 0..1: how much colour the landed dragon loses. */
     desaturate: 0.1,
     /** Brightness multiplier (1 = untouched). */
-    dim: 0.55,
+    dim: 0.35,
     /** 0..1: blend toward the haze colour (`lights.fog`): lower contrast, reads as further away. */
-    haze: 0.2,
-    /** Height above the ground (in wingspans) over which the legs darken into the ground. */
-    groundFade: 0.18,
+    haze: 0.25,
+    /** 0..1 how much dimmer its edge glow and the light through its wings get, standing far back
+     *  between strikes (a strike brings them back in full). Without it the body fades but its edges
+     *  stay bright, and it reads as a see-through outline instead of a solid creature. */
+    rimHaze: 0.6,
+    /** Height above the ground (in wingspans) over which its feet sink into the haze. */
+    groundFade: 0.06,
     /** Contact shadow under the dragon: opacity, and size relative to its landed width. */
     shadowOpacity: 0.7,
     shadowSize: 0.9,
   },
 
   /**
-   * Where the dragon stands. Desktop and medium use the guardian placement: on the ground in the
-   * gap between the text column and the character, a little behind him. Below `mobileBelow` it is
-   * hidden and the model is not downloaded.
+   * The world round the dragon (scripts/models/prepare-env.mjs makes the files). Pieces are placed
+   * from where the dragon lands, in units of its model's size (`Stage.dragonScale`): x to the
+   * right, `back` away from the camera, `up` above the ground. Each model's largest dimension is 1,
+   * so `scale` is its width in those units ([x, y, z] to squash one). Everything sits behind the
+   * dragon, so the summon video (rendered on a transparent background) plays over it unchanged.
+   * Only where the dragon is shown, and only once the character is drawn.
+   */
+  env: {
+    /** Brightness multiplier (each piece's `dim` scales it), and per piece, how much of the haze
+     *  colour it is blended toward (0..1). */
+    dim: 0.32,
+    /** Seconds to fade in once loaded (they arrive after the storm is already up). */
+    fadeInS: 1.2,
+    ruins: {
+      url: 'models/env/ruins.glb',
+      x: 0.1, back: 1.6, up: 0, yawDeg: -8,
+      scale: [1.9, 1.9, 1.9] as [number, number, number],
+      dim: 1,
+      haze: 0.42,
+    },
+    ridge: {
+      url: 'models/env/ridge.glb',
+      x: 2, back: 26, up: -0.3, yawDeg: 0,
+      /** Flattened: a long low ridge, not peaks that compete with the dragon's wings. */
+      scale: [46, 26, 46] as [number, number, number],
+      dim: 0.3,
+      haze: 0.45,
+    },
+    isles: {
+      /** Off: the floating rocks crowded the sky and the nav bar; the reference sky is open. */
+      enabled: false,
+      url: 'models/env/isles.glb',
+      /**
+       * The download's six rocks, split apart and placed one by one (largest first), so they are
+       * scattered over the sky at different depths rather than standing in its rows. `size` is
+       * each rock's scale (1 = as in the file), `tiltDeg` its lean, `phase` (0..1) where its bob starts.
+       * The only open sky is above the wings: the right wing reaches the top corner behind the
+       * character, so they spread from above the left wing (clear of the heading) to over the head.
+       * At 1485 × 812 they land at about x 935/705/575/830/1025/330, y 110/60/140/180/40/65 (px).
+       */
+      rocks: [
+        { x: 2.82, up: 9.0, back: 16, size: 5.8, yawDeg: 20, tiltDeg: 5, phase: 0 },
+        { x: -1.31, up: 15.2, back: 26, size: 5.7, yawDeg: -40, tiltDeg: -7, phase: 0.35 },
+        { x: -1.77, up: 5.59, back: 9, size: 4.1, yawDeg: 75, tiltDeg: 9, phase: 0.7 },
+        { x: 2.05, up: 13.7, back: 30, size: 4.6, yawDeg: 130, tiltDeg: -4, phase: 0.2 },
+        { x: 5.81, up: 13.6, back: 22, size: 4.5, yawDeg: 200, tiltDeg: 11, phase: 0.55 },
+        { x: -7.78, up: 11.92, back: 20, size: 4.5, yawDeg: 260, tiltDeg: -9, phase: 0.85 },
+      ],
+      /** High up they stand against the dark upper sky, not the bright horizon: little haze, dark. */
+      dim: 0.45,
+      haze: 0.22,
+      /** A slow bob (units, seconds per cycle) and turn (degrees per second, alternating direction). */
+      bob: 0.06, bobS: 14, turnDegS: 0.6,
+    },
+    /** Lightning: how much a strike lights each piece's faces toward it, and its edges. */
+    flash: 0.9,
+    rim: 0.35,
+    /** The ground: one floor tile's size (world units), and the glow of the embers painted in it. */
+    floor: {
+      url: 'textures/env/floor.webp',
+      tile: 4,
+      color: '#3a4466',
+      /** The cracks painted in the tile glow this colour, this strongly (above ~1 they bloom). */
+      glow: 1.6,
+      glowColor: '#2fb0ff',
+      /** Extra glow at the touchdown, fading with its shock. */
+      impactGlow: 2.5,
+      /**
+       * Wet stone: puddles scattered over the floor (a noise pattern in world metres). `coverage`
+       * 0..1 how much of the floor is wet, `scale` puddles per metre, `gloss` their roughness (low =
+       * sharp highlights from the rim lights), `sheen` the sky caught at a grazing angle, and
+       * `crackGlow` how much of the cracks' glow the puddles pick up.
+       */
+      wet: { coverage: 0.45, scale: 0.35, gloss: 0.18, sheen: 0.55, sheenColor: '#2b4cb8', crackGlow: 0.8 },
+    },
+    /**
+     * Dark rocks framing the bottom corners in front of everything, with glowing crystals among them.
+     * Placed on the screen, not in the world: x, y are where a piece's centre sits (-1..1 across and
+     * up the canvas, past ±1 is off the edge), at `distance` world units from the camera. Rocks are
+     * the floating rocks' model (`isles`) turned upside down, so they stand as jagged spires: `rock`
+     * picks one of its six (0 = largest), `size` its height in world units. Kept below the text's
+     * badges on the left and clear of his boots on the right.
+     */
+    foreground: {
+      url: 'models/env/isles.glb',
+      distance: 4.2,
+      rocks: [
+        { rock: 0, x: -1.0, y: -1.12, size: 1.5, yawDeg: 30, tiltDeg: 6 },
+        { rock: 2, x: -0.72, y: -1.18, size: 1.0, yawDeg: 140, tiltDeg: -10 },
+        { rock: 5, x: -0.45, y: -1.2, size: 0.7, yawDeg: 220, tiltDeg: 8 },
+        { rock: 1, x: 1.04, y: -1.05, size: 1.7, yawDeg: 200, tiltDeg: -6 },
+        { rock: 3, x: 0.8, y: -1.18, size: 0.85, yawDeg: 80, tiltDeg: 12 },
+      ],
+      /** Brightness of their dark stone, the cyan edge light (from the sky behind), and the moon on top. */
+      ambient: 0.06,
+      rim: 2.2,
+      top: 0.45,
+      rimColor: '#3fa8ff',
+      crystals: [
+        /** `height` in world units; `glow` above ~1 blooms. */
+        { x: -0.83, y: -0.98, height: 0.42, glow: 2.2, phase: 0 },
+        { x: 0.88, y: -1.02, height: 0.34, glow: 2.0, phase: 0.5 },
+      ],
+      /** Seconds per slow pulse of the crystals' light. */
+      pulseS: 5,
+    },
+    /** After the summon (the sky gone indigo): a moon high in the sky and a far keep on the horizon. */
+    moon: { url: 'textures/env/moon.webp', x: -9, back: 60, up: 33, size: 4.5, color: '#9fb4f0' },
+    /** Under the left wing, where the horizon shows between its edge and the ridge. */
+    keep: { url: 'textures/env/keep.webp', x: -8, back: 22, up: -0.15, size: 3, color: '#0b1026' },
+  },
+
+  /**
+   * Where the dragon stands. Desktop and medium are `anchored`: far back, in the middle, where the
+   * summon video leaves it (`place`). Unanchored, a tier uses the guardian placement instead: on the
+   * ground in the gap between the text column and the character, a little behind him. Below
+   * `mobileBelow` it is hidden and the model is not downloaded.
    */
   layout: {
     /** Width breakpoints (px). */
     mediumBelow: 1280,
     mobileBelow: 768,
+    /**
+     * Where the summon video leaves the dragon: `summon.py build` prints it as DRAGON (copy it here
+     * after moving DRAGON_LOC, DRAGON_SCALE or DRAGON_YAW_DEG in summon_scene.py). The ground under
+     * its chest seen on the character's plane (metres from between his feet, x to the screen's
+     * right) and the height of its head bone seen there (the page sizes it to reach it); plane metres
+     * per model unit there and metres behind him (for reference: the cameras differ, so the page
+     * fits it on screen instead); how many times further from the camera than his plane (its depth
+     * on the page, for the fog); and its turn (degrees).
+     */
+    place: { x: -1.5652, y: 0.1885, headY: 1.1208, scale: 2.3962, behind: 14.597, depth: 4.1732, yawDeg: -35 },
+    /** Anchored only: the dragon's head stays this far (metres, on his plane) from his eyes, which
+     *  keeps it off his head and the trail from his eye, and right of the text by `textGap`
+     *  (fraction of the viewport width; its wings may still pass behind the text). */
+    keepClear: { head: 0.55, textGap: 0.015 },
     /** The horn tips never go above this height on screen (1 = the very top edge, 0 = the middle). */
     headTop: 0.97,
     /** Height of the horn tips relative to the head bone (used to keep them in frame). */
     hornRoom: 1.14,
     desktop: {
+      /** Placed from the summon video (`place` above); the values below are for the guardian placement. */
+      anchored: true,
       /** Dragon height (feet to horn tips) as a fraction of the character's height on screen. The
        *  spread wings are not counted: they may run off the top and sides of the screen. */
       heightRatio: 1.15,
@@ -496,6 +654,7 @@ export const HERO = {
       yawDeg: -25,
     },
     medium: {
+      anchored: true,
       heightRatio: 1.0,
       wingsOverText: true,
       behind: 4,
@@ -528,6 +687,9 @@ export const HERO = {
     poolSize: 0.7,
     /** The camera leans in this far (world units along the view axis). */
     pushIn: 0.1,
+    /** His ink line turns electric blue at full charge (linear RGB, a touch over the bloom's threshold), and thickens by this share. */
+    outline: [0.14, 0.46, 1.3] as [number, number, number],
+    outlineGrow: 0.7,
   },
 
   /** The camera every layout is computed from (the character billboard uses it too). */
@@ -552,25 +714,26 @@ export const HERO = {
     drift: 0.03,
   },
 
-  /** The light rig, matched to the red sunset behind the scene. */
+  /** The light rig: a cold indigo night, cyan edge light on the characters, a red rim on the dragon. */
   lights: {
     /** Fog / haze colour: the sky's horizon band, so distance dissolves into it. Like `hemiSky`,
      *  read as a linear (not sRGB) colour, which keeps the original look. */
-    fog: '#1d0405',
+    fog: '#0a1228',
     fogDensity: 0.011,
     /** Sky and ground bounce. */
-    hemiSky: '#8c1f19',
-    hemiGround: '#120404',
+    hemiSky: '#2a3c8c',
+    hemiGround: '#04060f',
     hemiIntensity: 0.9,
-    /** Warm key from above the camera. */
-    key: '#ffcfb5',
+    /** Cool moonlight key from above the camera. */
+    key: '#cfdcff',
     keyIntensity: 1.5,
     keyPosition: [4, 9, 12] as [number, number, number],
-    /** Steady rim lights from the glow on the horizon behind the dragon (lightning adds the rest). */
-    rimA: '#ff3b1f',
+    /** Steady rim lights from behind (lightning adds the rest): A cyan, from the left, the main edge
+     *  light on the characters; B red, from the right, keeps a hot edge on the dragon. */
+    rimA: '#3fa8ff',
     rimAIntensity: 1.6,
     rimAPosition: [-6, 4, -10] as [number, number, number],
-    rimB: '#ff5a26',
+    rimB: '#ff3b1f',
     rimBIntensity: 1.1,
     rimBPosition: [7, 1, -8] as [number, number, number],
   },

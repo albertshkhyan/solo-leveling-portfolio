@@ -52,20 +52,29 @@ def stand(ob):
     return moved
 
 
-def eyes(ob, moved):
-    """Where the eye slits are on the standing model, in metres for HERO.igris.eyes: x to his left,
-    y up, z toward the viewer (the glTF axes), just in front of the visor."""
+def probe_eyes(ob, points, ahead=0.01):
+    """Eye anchors on a model stood in metres (z up, facing -Y): `points` maps a name to (x, z) on
+    the front view; each is probed for depth by a ray from in front, and returned in the website's
+    axes (x to his left, y up, z toward the viewer), `ahead` metres in front of the surface. A ray
+    that misses the model gives depth None."""
     me = ob.data
     co = np.empty(len(me.vertices) * 3)
     me.vertices.foreach_get('co', co)
     co = co.reshape(-1, 3)
     bvh = BVHTree.FromPolygons([tuple(p) for p in co], [tuple(p.vertices) for p in me.polygons])
     out = {}
-    for name, (x, z) in EYES.items():
-        x, z = (x - moved[0]) * SCALE, (z - moved[2]) * SCALE
+    for name, (x, z) in points.items():
         loc, _, _, _ = bvh.ray_cast(Vector((x, -5, z)), Vector((0, 1, 0)))
-        depth = -loc.y + 0.01 if loc else 0.0
-        out[name] = [round(float(x), 3), round(float(z), 3), round(float(depth), 3)]
+        depth = round(float(-loc.y + ahead), 3) if loc else None
+        out[name] = [round(float(x), 3), round(float(z), 3), depth]
+    return out
+
+
+def eyes(ob, moved):
+    """Where the eye slits are on the standing model, in metres for HERO.igris.eyes: x to his left,
+    y up, z toward the viewer (the glTF axes), just in front of the visor."""
+    points = {name: ((x - moved[0]) * SCALE, (z - moved[2]) * SCALE) for name, (x, z) in EYES.items()}
+    out = {k: [x, y, d if d is not None else 0.0] for k, (x, y, d) in probe_eyes(ob, points).items()}
     print('EYES', out)
 
 
@@ -90,4 +99,5 @@ def main():
     os._exit(0)
 
 
-main()
+if __name__ == '__main__':   # prepare_figure.py imports the steps above
+    main()

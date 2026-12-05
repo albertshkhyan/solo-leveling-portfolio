@@ -233,8 +233,8 @@ function Portrait({ portrait }: { portrait: SystemProfile['portrait'] }) {
   );
 }
 
-/** The corner marks of the window's frame. */
-function Corners() {
+/** The corner marks of the window's frame (the army's windows wear them too). */
+export function Corners() {
   const mark = 'absolute w-3 h-3 border-[#00E0FF] pointer-events-none';
   return (
     <>
@@ -247,7 +247,7 @@ function Corners() {
 }
 
 /** A slow scanline down the window, as on the phone. */
-function Scanline({ reduced }: { reduced: boolean }) {
+export function Scanline({ reduced }: { reduced: boolean }) {
   if (reduced) return null;
   return (
     <motion.div

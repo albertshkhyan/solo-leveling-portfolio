@@ -10,6 +10,7 @@ const soldiers: ShadowSoldier[] = [
   {
     id: 1,
     image: soldier1,
+    model: 'sovereign',
     name: 'Frontend Engineering',
     title: 'Senior Frontend Engineer',
     subtitle: 'Product-focused React/TypeScript engineer shipping marketplaces, admin tools, and rich dashboards.',
@@ -152,6 +153,7 @@ const soldiers: ShadowSoldier[] = [
   {
     id: 4,
     image: soldier4,
+    model: 'warlord',
     name: 'System Architecture',
     title: 'DevOps & Cloud Engineer',
     subtitle: 'Distributed systems, cloud infrastructure, and continuous deployment pipelines.',
@@ -199,6 +201,7 @@ const soldiers: ShadowSoldier[] = [
   {
     id: 5,
     image: soldier5,
+    model: 'archmage',
     name: 'Performance & Scalability',
     title: 'Performance Engineer',
     subtitle: 'Web performance optimization, bundle analysis, and scalability engineering.',
@@ -244,11 +247,13 @@ const soldiers: ShadowSoldier[] = [
     cta: { github: '#', demo: '#' },
   },
   {
-    // Beru, the ant king (scripts/blender/shadow.py). His picture is done; the card's content (the
-    // skills, metrics, projects and tooling, as the cards above have) is the author's to write.
-    // Until it is, he is a draft: on the page in development builds only, and his card does not open.
+    // The Frostfang Colossus (scripts/blender/shadow.py). His picture and model are done; the card's
+    // content (the skills, metrics, projects and tooling, as the cards above have) is the author's
+    // to write. Until it is, he is a draft: on the page in development builds only, and his card
+    // does not open.
     id: 6,
     image: soldier6,
+    model: 'colossus',
     name: 'AI Engineering',
     title: 'Content to come',
     subtitle: '',
@@ -263,7 +268,36 @@ const soldiers: ShadowSoldier[] = [
     cta: {},
     draft: true,
   },
+  {
+    // Testing & Quality: written only from facts already on this page (the testing tools on cards 1
+    // and 2, the career entries in career.ts and MooMovesYou's code quality in projects.ts), nothing
+    // added. A draft: it has no model or picture yet, and the rest of its content (its skills and
+    // what it is proudest of) is the author's to write.
+    id: 7,
+    name: 'Testing & Quality',
+    title: 'Content to come',
+    subtitle: '',
+    description: 'Draft: tests and release quality across the web and mobile work, from the facts already on this page.',
+    color: '#22D3EE',
+    accentColor: '#3BA4FF',
+    expertise: [],
+    metrics: [],
+    skills: [],
+    achievements: [
+      { title: 'Tests at Brainstorm (2020 – 2021)', description: 'Contributed unit and integration tests to keep regressions low.' },
+      { title: 'Release quality (2022 – 2023)', description: 'Helped stabilize release quality by fixing crashers, edge cases, and platform-specific issues.' },
+    ],
+    tooling: [
+      { category: 'Web', tools: ['Jest', 'React Testing Library', 'Cypress'] },
+      { category: 'Mobile', tools: ['Detox', 'Jest', 'Appium'] },
+    ],
+    cta: {},
+    draft: true,
+  },
 ];
 
-/** The army on the page: a draft soldier (his content still to be written) only in development builds. */
+/** Every soldier, drafts included: the hero summons them all (a draft's window says it is one). */
+export const allSoldiers: readonly ShadowSoldier[] = soldiers;
+
+/** The army on the Skills section: a draft soldier (his content still to be written) only in development builds. */
 export const shadowArmy = soldiers.filter((s) => !s.draft || import.meta.env.DEV);

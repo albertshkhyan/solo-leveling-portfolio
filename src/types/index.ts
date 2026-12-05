@@ -36,7 +36,8 @@ export interface ShadowSoldier {
   title: string;
   subtitle: string;
   description: string;
-  image: string;
+  /** His picture (src/assets): every card has one but a draft whose art is still to come. */
+  image?: string;
   color: string;
   accentColor: string;
   expertise: { label: string; value: number }[];
@@ -47,7 +48,12 @@ export interface ShadowSoldier {
   cta: { github?: string; demo?: string; portfolio?: string };
   /** Content still to be written: shown in development builds only, and its card does not open. */
   draft?: boolean;
+  /** His own 3D model, shown live on his card once he has risen (else his picture stays). */
+  model?: SoldierModelName;
 }
+
+/** The soldiers whose models a card can show live (src/app/components/army/SoldierModel.tsx). */
+export type SoldierModelName = 'sovereign' | 'archmage' | 'warlord' | 'colossus';
 
 export interface CareerRole {
   id: string;

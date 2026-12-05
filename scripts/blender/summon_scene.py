@@ -34,16 +34,20 @@ CHARACTER_RIG = 'CharacterRig'
 DRAGON_POSE_CLIP = 'guard'          # the dragon's pose on the page (HERO_POSE.clip)
 
 # ----------------------------------------------------------------------------- placement
-# The character stands at the origin facing -Y (the camera). The dragon is behind him and to the left.
-DRAGON_LOC = (-0.45, 5.5, 0.0)
-DRAGON_SCALE = 3.9                  # about 1.1 x his height on screen, like the page's heightRatio
-DRAGON_YAW_DEG = -25.0              # three-quarter turn, head toward the screen centre (layout.desktop.yawDeg)
+# The character stands at the origin facing -Y (the camera). The dragon stands far back, in the
+# middle of the frame: a giant on the horizon rather than a beast at his shoulder. `summon.py build`
+# prints where it stands as DRAGON, for HERO.layout.place (the page places it from that).
+# Its feet are 0.8 m below this scene's ground (which only the previews show): there they meet the
+# page's horizon, which the camera here sees a little higher up the frame than the page's does.
+DRAGON_LOC = (-1.9, 16.0, -0.8)
+DRAGON_SCALE = 10.0                 # metres per model unit: far back and low on all fours, it still towers over him
+DRAGON_YAW_DEG = -35.0              # three-quarter, head toward the screen centre: shows the long low body
 
 # Igris: behind him and toward the camera's side (his right, -X), facing the camera, so his sword and
 # cape sweep in behind his master. The page places him from where this puts him in the frame
 # (summon.py prints it as IGRIS: copy it into HERO.igris.place).
 IGRIS_LOC = (-0.72, 1.0, 0.0)
-IGRIS_YAW_DEG = 0.0                 # + turns him toward his left (the screen's right)
+IGRIS_YAW_DEG = -10.0               # + turns him toward his left (the screen's right); -10 draws his cape's tail back from the text
 
 # Camera: about knee height, tilted up, 35 mm, placed so he stands in the right part of the frame
 # and the left ~40 % stays free for the page's text.
@@ -69,10 +73,10 @@ BONES = [
     ('upperarm_L',  (0.05, -0.08, 1.50), (0.14, -0.07, 1.27), 'clavicle_L', True),
     ('forearm_L',   (0.14, -0.07, 1.27), (0.11, -0.20, 1.10), 'upperarm_L', True),
     ('hand_L',      (0.11, -0.20, 1.10), (0.10, -0.24, 1.02), 'forearm_L', True),
-    ('thigh_R',     (-0.15, -0.13, 0.92), (-0.12, -0.19, 0.55), 'pelvis', True),
-    ('shin_R',      (-0.12, -0.19, 0.55), (-0.10, -0.18, 0.12), 'thigh_R', True),
-    ('thigh_L',     (-0.03, -0.12, 0.92), (0.00, -0.08, 0.55), 'pelvis', True),
-    ('shin_L',      (0.00, -0.08, 0.55), (0.01, 0.06, 0.22), 'thigh_L', True),
+    ('thigh_R',     (-0.15, -0.13, 0.92), (-0.127, -0.215, 0.554), 'pelvis', True),
+    ('shin_R',      (-0.127, -0.215, 0.554), (-0.10, -0.18, 0.126), 'thigh_R', True),
+    ('thigh_L',     (-0.03, -0.13, 0.92), (0.00, -0.18, 0.627), 'pelvis', True),
+    ('shin_L',      (0.00, -0.18, 0.627), (0.05, -0.16, 0.127), 'thigh_L', True),
     # The coat below the waist: his right front panel, the back, and the long flap flying out to his left.
     ('coat_R1',     (-0.27, -0.06, 1.02), (-0.34, -0.02, 0.68), 'pelvis', True),
     ('coat_R2',     (-0.34, -0.02, 0.68), (-0.28, 0.00, 0.32), 'coat_R1', True),
@@ -83,6 +87,10 @@ BONES = [
     ('coat_L3',     (0.50, 0.16, 0.58), (0.48, 0.10, 0.32), 'coat_L2', True),
 ]
 LEG_BONES = {'pelvis', 'thigh_R', 'shin_R', 'thigh_L', 'shin_L'}
+# stand_pose.py stands the model on both feet by lowering his hips this far (its DROP line). The
+# heights in this file (the bones above the legs, the sword's line, the pocket, the cut-offs) are
+# the original sculpt's: the model is lifted by this much to be rigged, and the rig set down by it.
+BODY_DROP = 0.045
 COAT_BONES = {b[0] for b in BONES if b[0].startswith('coat_')}
 # The sword's centre line, pommel to tip (the hand grips it between the first two points), and how
 # far from it the blade, guard and gripping hand reach.
@@ -150,6 +158,8 @@ def build_character():
     bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM')
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)   # the quantisation's scale
     body.name = 'Character'
+    if BODY_DROP:
+        body.data.transform(Matrix.Translation((0, 0, BODY_DROP)))
     part = free_parts(body, part_mask(body))
     attr = body.data.attributes.new('part', 'INT', 'POINT')   # kept for inspecting the rig: 0 other, 1 sword, 2 coat, 3 leg
     attr.data.foreach_set('value', part.astype(np.int32))
@@ -183,6 +193,7 @@ def build_character():
         for i in np.nonzero(W[:, k])[0]:
             vg.add([int(i)], float(W[i, k]), 'REPLACE')
     body.parent = rig
+    rig.location.z = -BODY_DROP   # on the ground again, with the model it carries
     mod = body.modifiers.new('Armature', 'ARMATURE')
     mod.object = rig
     return body, rig
@@ -258,7 +269,7 @@ def part_mask(body):
     shins = [b for b in BONES if b[0].startswith('shin_')]
     near_shin = np.min([seg_dist(co, np.array(h), np.array(t)) for _, h, t, _, _ in shins], axis=0) < 0.13
     shoe = navy & (z < 0.33) & near_shin
-    leg = ((~navy & ~skin & (z < 1.0) & (x > -0.27) & (x < 0.10) & (y > -0.32) & (y < 0.20)) | shoe) & ~sword
+    leg = ((~navy & ~skin & (z < 1.0) & (x > -0.27) & (x < 0.14) & (y > -0.32) & (y < 0.20)) | shoe) & ~sword
     coat = navy & (z < 1.05) & ~shoe & ~sword
     part = np.full(len(co), OTHER)
     part[coat] = COAT
@@ -468,6 +479,7 @@ def build_igris():
             bpy.data.objects.remove(o)
     body.name = 'Igris'
     body.location = IGRIS_LOC
+    body.rotation_mode = 'XYZ'   # the glTF import leaves it in quaternions, where rotation_euler does nothing
     body.rotation_euler = (0, 0, math.radians(IGRIS_YAW_DEG))
     return body
 
@@ -630,4 +642,5 @@ def main():
     print('SAVED', os.path.join(out, 'summon_scene.blend'))
 
 
-main()
+if __name__ == '__main__':   # Blender runs --python scripts as __main__; importing only defines
+    main()

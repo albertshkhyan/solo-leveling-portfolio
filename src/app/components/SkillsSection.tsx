@@ -7,10 +7,34 @@ import {
   type TargetAndTransition,
   type Transition,
 } from 'motion/react';
-import { useCallback, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ErrorBoundary } from './ErrorBoundary';
 import { SkillModal } from './SkillModal';
+import { sparesData } from './summonVideo';
 import { shadowArmy } from '@/data/shadowArmy';
+import citadelImage from '@/assets/env/citadel.webp';
+import crystalsImage from '@/assets/env/crystals.webp';
 import type { ShadowSoldier } from '@/types';
+
+/** A soldier's own model, live on his card (three.js: loaded only for a card that shows one). */
+const SoldierModel = lazy(() => import('./army/SoldierModel'));
+
+let modelsAllowed: boolean | undefined;
+/**
+ * Whether cards may show their soldiers' models: the browser draws WebGL, and does not ask to spare
+ * the visitor's data (each model is about 0.7 MB). Otherwise every card keeps its picture.
+ */
+function canShowModels(): boolean {
+  if (modelsAllowed === undefined) {
+    try {
+      const canvas = document.createElement('canvas');
+      modelsAllowed = Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl')) && !sparesData();
+    } catch {
+      modelsAllowed = false;
+    }
+  }
+  return modelsAllowed;
+}
 
 /**
  * The army's entrance: as each card comes into view, its soldier rises out of a pool of shadow, the
@@ -37,8 +61,8 @@ const ARMY = {
 } as const;
 const RISEN_AT = ARMY.riseAt + ARMY.riseS;
 
-/** Columns on a wide screen: one row of five, or two rows of three. */
-const WIDE_COLUMNS: Record<number, string> = { 5: 'lg:grid-cols-5', 6: 'lg:grid-cols-3' };
+/** Columns on a wide screen: one row of five, two rows of three, or four and three. */
+const WIDE_COLUMNS: Record<number, string> = { 5: 'lg:grid-cols-5', 6: 'lg:grid-cols-3', 7: 'lg:grid-cols-4' };
 const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 
 /** Shadow over the part of him nearest the pool's surface, fading out upward. */
@@ -87,6 +111,13 @@ function SoldierCard({ soldier, selected, onSelect, claimDelay, onRisen, reduced
   const y = useTransform(sink, (v) => `${v * 100}%`);
   // Seconds from the moment the card came into view to his summon (null until then).
   const [start, setStart] = useState<number | null>(reducedMotion ? 0 : null);
+  // Once he stands, his own model (if he has one, and it has loaded) takes the picture's place.
+  const card = useRef<HTMLDivElement>(null);
+  const [risen, setRisen] = useState(reducedMotion);
+  const [modelDrawn, setModelDrawn] = useState(false);
+  const onModelDrawn = useCallback(() => setModelDrawn(true), []);
+  const withModel = soldier.model !== undefined && start !== null && canShowModels();
+  const live = withModel && modelDrawn && risen;
 
   const summon = () => {
     if (start !== null) return;
@@ -96,7 +127,10 @@ function SoldierCard({ soldier, selected, onSelect, claimDelay, onRisen, reduced
       delay: delay + ARMY.riseAt,
       duration: ARMY.riseS,
       ease: [0.45, 0, 0.55, 1],
-      onComplete: onRisen,
+      onComplete: () => {
+        setRisen(true);
+        onRisen();
+      },
     });
   };
 
@@ -124,6 +158,7 @@ function SoldierCard({ soldier, selected, onSelect, claimDelay, onRisen, reduced
 
   return (
     <motion.div
+      ref={card}
       className={`group relative ${soldier.draft ? 'cursor-default' : 'cursor-pointer'}`}
       initial={from({ opacity: 0, y: 30 })}
       animate={play({ opacity: 1, y: 0 }, 0, { duration: ARMY.cardS, ease: 'easeOut' })}
@@ -190,15 +225,42 @@ function SoldierCard({ soldier, selected, onSelect, claimDelay, onRisen, reduced
 
           {/* He rises out of it: nothing of him below its surface (this box's bottom) is drawn */}
           <div className="absolute inset-x-0 top-0 overflow-hidden z-10" style={{ bottom: ARMY.surfacePx }}>
-            <motion.img
-              src={soldier.image}
-              alt={soldier.name}
-              loading="lazy"
-              decoding="async"
-              className="absolute inset-0 w-full h-full object-contain object-bottom"
-              style={{ y, filter: 'drop-shadow(0 10px 30px rgba(0, 0, 0, 0.8))' }}
-            />
-            {!reducedMotion && (
+            {soldier.image ? (
+              <motion.img
+                src={soldier.image}
+                alt={soldier.name}
+                loading="lazy"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-contain object-bottom"
+                style={{ y, filter: 'drop-shadow(0 10px 30px rgba(0, 0, 0, 0.8))' }}
+                animate={{ opacity: live ? 0 : 1 }}
+                transition={{ duration: 0.6 }}
+              />
+            ) : (
+              // A draft without art yet: an empty frame that says so, rather than someone else's picture.
+              <motion.div
+                className="absolute inset-x-10 top-6 bottom-0 flex items-end justify-center rounded-t-[999px] border border-dashed pb-10 text-xs uppercase tracking-[0.2em] text-[#9BA6B2]"
+                style={{ y, borderColor: `${soldier.color}66` }}
+              >
+                Art to come
+              </motion.div>
+            )}
+            {/* His own model, live, once he stands: it loads while he rises, then fades in over the picture */}
+            {withModel && (
+              <motion.div
+                className="absolute inset-0"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: live ? 1 : 0 }}
+                transition={{ duration: 0.6 }}
+              >
+                <ErrorBoundary fallback={null}>
+                  <Suspense fallback={null}>
+                    <SoldierModel name={soldier.model!} card={card} still={reducedMotion} onReady={onModelDrawn} />
+                  </Suspense>
+                </ErrorBoundary>
+              </motion.div>
+            )}
+            {!reducedMotion && soldier.image && (
               <>
                 {/* While he rises, the shadow still swallows the part of him nearest the surface... */}
                 <motion.div
@@ -350,6 +412,34 @@ export function SkillsSection() {
       <section id="skills" className="py-32 relative overflow-hidden">
         {/* Background */}
         <div className="absolute inset-0 bg-gradient-to-b from-[#0A0F1F] via-[#0F1A33] to-[#0A0F1F]" />
+
+        {/* The Shadow Monarch's citadel, far off behind the heading (scripts/models/prepare-env.mjs) */}
+        <img
+          src={citadelImage}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          className="pointer-events-none select-none absolute left-1/2 top-0 w-[min(980px,92%)] -translate-x-1/2 opacity-[0.22] mix-blend-screen [mask-image:linear-gradient(to_bottom,black_35%,transparent_95%)]"
+        />
+
+        {/* Mana crystals at either side of the army, md and up */}
+        <img
+          src={crystalsImage}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          className="pointer-events-none select-none absolute -left-10 bottom-10 hidden md:block w-[280px] lg:w-[340px] opacity-40 drop-shadow-[0_0_40px_rgba(59,164,255,0.45)] [mask-image:linear-gradient(to_top,transparent_0%,black_30%)]"
+        />
+        <img
+          src={crystalsImage}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          className="pointer-events-none select-none absolute -right-10 bottom-24 hidden md:block w-[220px] lg:w-[270px] -scale-x-100 opacity-30 drop-shadow-[0_0_40px_rgba(59,164,255,0.45)] [mask-image:linear-gradient(to_top,transparent_0%,black_30%)]"
+        />
 
         {/* Ambient particles */}
         <div className="absolute inset-0 opacity-30">

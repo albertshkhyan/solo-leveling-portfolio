@@ -15,11 +15,15 @@ import { FireBreath } from './Fire';
 import { BreathEmbers, FeetMist, GroundCracks, Sun } from './Cinematic';
 import { Ground, ImpactBurst, type StageRef } from './Ground';
 import { Mist } from './Mist';
+import { Environment } from './Environment';
+import { Foreground } from './Foreground';
 import { Character, CHARACTER_MODEL_URL } from './Character';
 import { Igris } from './Igris';
 import { ShadowReach } from './ShadowReach';
 import { ChargeUp } from './Charge';
-import { createDirector } from './director';
+import { createDirector, type Director } from './director';
+import { ShadowArmy, type ArmyDom, type ArmyPicker } from '../army/ShadowArmy';
+import { activeSummons, type SummonSlot } from '../army/summons';
 import { CAMERA_FOV, CAMERA_PITCH, CAMERA_Z, containedImageRect, createBaseCamera, toNdc, type StageLayout } from './layout';
 
 function supportsWebGL(): boolean {
@@ -75,7 +79,18 @@ export interface DragonSceneProps {
   onIgrisStood?: () => void;
   /** Filled with what the page can ask the scene (hit tests on the actors), while the scene is up. */
   sceneApi?: MutableRefObject<SceneApi | null>;
+  /**
+   * The shadow army (army/ShadowArmy.tsx): 'called' from the click on (its circles hold), 'summoned'
+   * once the shout starts (the word ARISE a second later, then the summons rise).
+   */
+  army?: ArmyCall;
+  /** The page's label and focus targets over the summons, which the scene keeps placed. */
+  armyDom?: RefObject<ArmyDom>;
+  /** Called once the whole army has risen and can be picked. */
+  onArmyReady?: () => void;
 }
+
+export type ArmyCall = 'none' | 'called' | 'summoned';
 
 export type IgrisCall = 'down' | 'rise' | 'up';
 
@@ -85,6 +100,15 @@ export type Actor = 'jinwoo' | 'igris';
 export interface SceneApi {
   /** Which actor is under this point of the page (CSS px), if any: a ray through the scene, against their bodies. */
   hitTest(clientX: number, clientY: number): Actor | null;
+  /** Which summon of the army is under this point of the page (CSS px), unless the character stands in front of it. */
+  pickSummon(clientX: number, clientY: number): SummonSlot | null;
+  /** The summon under the pointer or focused (its slot), and the one whose window is open (0: none). */
+  setArmyFocus(focus: number, selected: number): void;
+  /**
+   * Phones, where the army is a carousel behind him: the summon in front (its index in the army), and
+   * how far a finger is dragging the row from it (CSS px, + to the right; 0 once it lets go).
+   */
+  setCarousel(index: number, dragPx: number): void;
 }
 
 /** Whether an object and all it hangs from are visible. */
@@ -94,17 +118,40 @@ function shown(o: THREE.Object3D): boolean {
 }
 
 /** Puts the scene's API where the page can reach it (inside the Canvas, where the renderer's state is). */
-function SceneBridge({ api }: { api: MutableRefObject<SceneApi | null> }) {
+function SceneBridge({
+  api,
+  picker,
+  director,
+}: {
+  api: MutableRefObject<SceneApi | null>;
+  picker: MutableRefObject<ArmyPicker | null>;
+  director: Director;
+}) {
   const { scene, camera, gl } = useThree();
   useEffect(() => {
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     const candidates: THREE.Object3D[] = [];
+    const toNdc = (clientX: number, clientY: number) => {
+      const rect = gl.domElement.getBoundingClientRect();
+      if (!rect.width || !rect.height) return false;
+      ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+      return true;
+    };
     api.current = {
+      pickSummon(clientX, clientY) {
+        return picker.current && toNdc(clientX, clientY) ? picker.current.pick(ndc) : null;
+      },
+      setArmyFocus(focus, selected) {
+        director.armyFocus = focus;
+        director.armySelected = selected;
+      },
+      setCarousel(index, dragPx) {
+        director.carouselIndex = index;
+        director.carouselDrag = dragPx;
+      },
       hitTest(clientX, clientY) {
-        const rect = gl.domElement.getBoundingClientRect();
-        if (!rect.width || !rect.height) return null;
-        ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+        if (!toNdc(clientX, clientY)) return null;
         raycaster.setFromCamera(ndc, camera);
         candidates.length = 0;
         scene.traverse((o) => {
@@ -117,7 +164,7 @@ function SceneBridge({ api }: { api: MutableRefObject<SceneApi | null> }) {
     return () => {
       api.current = null;
     };
-  }, [api, scene, camera, gl]);
+  }, [api, picker, director, scene, camera, gl]);
   return null;
 }
 
@@ -157,6 +204,9 @@ export default function DragonScene({
   igrisTarget,
   onIgrisStood,
   sceneApi,
+  army = 'none',
+  armyDom,
+  onArmyReady,
 }: DragonSceneProps) {
   const director = useMemo(() => {
     const d = createDirector();
@@ -180,6 +230,36 @@ export default function DragonScene({
   const [withDragon] = useState(() => typeof window === 'undefined' || window.innerWidth >= HERO.layout.mobileBelow);
   // Igris's model is fetched once the character is drawn, so it never holds him up.
   const [characterDrawn, setCharacterDrawn] = useState(false);
+  // The army: every summon with a model (and, in development, the stand-ins for those still waiting
+  // for theirs). Its models are fetched once the character is drawn and the browser is idle (on
+  // phones, once Summon is first charged), or at the click at the latest.
+  const summons = useMemo(() => activeSummons(import.meta.env.DEV), []);
+  const armyPicker = useRef<ArmyPicker | null>(null);
+  const [armyLoad, setArmyLoad] = useState(false);
+  useEffect(() => {
+    if (armyLoad || !characterDrawn) return;
+    if (army !== 'none' || (!withDragon && charging)) {
+      setArmyLoad(true);
+      return;
+    }
+    if (!withDragon) return;
+    const hasIdle = typeof window.requestIdleCallback === 'function';
+    const go = () => setArmyLoad(true);
+    const idle = hasIdle ? window.requestIdleCallback(go, { timeout: 4000 }) : window.setTimeout(go, 1500);
+    return () => {
+      if (hasIdle) window.cancelIdleCallback(idle);
+      else window.clearTimeout(idle);
+    };
+  }, [armyLoad, characterDrawn, army, charging, withDragon]);
+
+  useEffect(() => {
+    director.actorsHidden = actorsHidden;
+  }, [actorsHidden, director]);
+
+  useEffect(() => {
+    if (army !== 'none') director.armyCalled = true;
+    if (army === 'summoned' && director.armyAt === null) director.armyAt = director.time;
+  }, [army, director]);
 
   useEffect(() => {
     if (igris === 'down') director.igrisAt = null;
@@ -252,6 +332,9 @@ export default function DragonScene({
 
   // The sun and its light shafts: where the dragon is shown, at full quality only.
   const sunOn = HERO.fx.sun.enabled && withDragon && highQuality;
+  // The ruins, ridge, rocks, moon and keep: wherever the dragon is. Cheap (about 36k triangles, one
+  // simple shader), so a dip in frame rate does not take the whole world away mid-scene.
+  const envOn = withDragon;
 
   if (!webgl) return null;
 
@@ -266,16 +349,23 @@ export default function DragonScene({
         style={{ pointerEvents: 'none' }}
       >
         <PerformanceMonitor onDecline={() => setHighQuality(false)} />
-        {sceneApi && <SceneBridge api={sceneApi} />}
+        {sceneApi && <SceneBridge api={sceneApi} picker={armyPicker} director={director} />}
         <Suspense fallback={null}>
           <Atmosphere director={director} reducedMotion={reducedMotion} />
           <Sky director={director} />
           <Lightning director={director} />
           {sunOn && <Sun director={director} stage={stage} />}
           <Ground director={director} stage={stage} />
-          <Mist director={director} stage={stage} count={isNarrow ? 8 : 14} />
+          <Mist director={director} stage={stage} count={isNarrow ? 8 : 14} veil={withDragon ? 5 : 0} />
+          {/* The world behind the dragon: its own Suspense, fetched once the character is drawn, and fades in. */}
+          {envOn && characterDrawn && (
+            <Suspense fallback={null}>
+              <Environment director={director} stage={stage} />
+            </Suspense>
+          )}
+          {/* The dragon stays through the summon video, which does not draw one. */}
           {withDragon ? (
-            <group visible={!actorsHidden}>
+            <group>
               <Dragon
                 director={director}
                 summoned={summoned}
@@ -292,6 +382,22 @@ export default function DragonScene({
           )}
           {/* After the dragon (or StageOnly): it adds its flickers to the flash they set. */}
           <ChargeUp director={director} reducedMotion={reducedMotion} />
+          {/* After the charge-up: the army's flashes are the strongest of the storm's, the charge's and its own. */}
+          {characterDrawn && (
+            <ShadowArmy
+              director={director}
+              stage={stage}
+              baseCamera={baseCamera}
+              reducedMotion={reducedMotion}
+              highQuality={highQuality}
+              mobile={!withDragon}
+              summons={summons}
+              load={armyLoad}
+              dom={armyDom}
+              picker={armyPicker}
+              onReady={onArmyReady}
+            />
+          )}
           {/* His own Suspense: the storm does not wait for his model, and his poster shows until it is in. */}
           <Suspense fallback={null}>
             <group visible={!actorsHidden}>
@@ -323,15 +429,18 @@ export default function DragonScene({
                   highQuality={highQuality && !isNarrow}
                   target={igrisTarget}
                   onStood={onIgrisStood}
+                  actorsHidden={actorsHidden}
                 />
               </group>
             </Suspense>
           )}
+          {/* Rock spires and crystals framing the bottom corners, in front of everything. */}
+          {envOn && characterDrawn && <Foreground director={director} />}
           <ImpactBurst director={director} stage={stage} count={isNarrow ? 260 : 600} />
           <Embers director={director} stage={stage} count={isNarrow ? 160 : 380} />
           <RoarShockwave director={director} />
           {withDragon && (
-            <group visible={!actorsHidden}>
+            <group>
               <GroundCracks director={director} stage={stage} />
               <BreathEmbers director={director} />
               <FireBreath director={director} />

@@ -5,8 +5,8 @@
  */
 export const SUMMON_VIDEO = {
   /** VP9 with alpha (Chrome, Firefox, Edge) and HEVC with alpha (Safari). Bump `?v=` after a new render. */
-  webm: `${import.meta.env.BASE_URL}video/summon.webm?v=3`,
-  hevc: `${import.meta.env.BASE_URL}video/summon.mov?v=3`,
+  webm: `${import.meta.env.BASE_URL}video/summon.webm?v=11`,
+  hevc: `${import.meta.env.BASE_URL}video/summon.mov?v=11`,
   aspect: 16 / 9,
   /**
    * Where the poster's window falls in the video frame, as fractions of the frame (0..1 from its
@@ -54,7 +54,7 @@ export function summonVideoSource(video: HTMLVideoElement) {
 
 /**
  * Whether the browser asks to spare the visitor's data: Save-Data is on, or the connection is
- * slower than 4G, where the 4 to 9 MB download would rarely finish in time to be used anyway.
+ * slower than 4G, where the 3 to 7 MB download would rarely finish in time to be used anyway.
  * Only Chromium tells; elsewhere this is false.
  */
 export function sparesData(): boolean {

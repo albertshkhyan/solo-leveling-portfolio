@@ -20,7 +20,9 @@ Run it on the scene from scripts/blender/summon_scene.py:
             OUT_DIR/summon.blend.
   check     prints how far left across the frame each mesh of the rigs reaches (as `build` does).
             Igris, if the scene has him, rises at ARISE and is counted with the rigs; `build` and
-            `render` print where he stands as IGRIS, for HERO.igris.place on the page.
+            `render` print where he stands as IGRIS, for HERO.igris.place on the page, and where
+            the dragon stands as DRAGON, for HERO.layout.place. The dragon is reported but may
+            cross LEFT_FREE: it stands far back, and the video is drawn under the text.
   preview   renders frames 15, 24, 46, 60 and 120 with the storm sky visible, to OUT_DIR/preview/
             (or the frames given after `preview`; SUMMON_QUICK=1 renders at half size).
   render    renders the PNG sequence (RGBA, transparent) to OUT_DIR/summon/, then encodes
@@ -62,6 +64,11 @@ DRAGON_WIDE_WINGS = ('flap', 0)  # an existing clip and frame whose wings are op
 # into a tall V, so it stays out of the left LEFT_FREE (`build` prints how far left the dragon reaches).
 DRAGON_WING_OPEN = {'L': 0.6, 'R': 0.5}
 DRAGON_WING_RAISE = {'L': 32.0, 'R': 75.0}
+# The dragon is not drawn in the video: the page keeps its live dragon on screen through the summon,
+# so there is one dragon, lit the page's way, and the video's could only ever look different. Its
+# rig is still built and posed, for the DRAGON line (HERO.layout.place) and where the lightning
+# strikes. True draws it again, with its roar's mouth glow, embers and smoke.
+VIDEO_DRAGON = False
 
 # --- the timeline (frames)
 CHARGE = (1, 20)
@@ -100,7 +107,10 @@ FLASH_GAIN = 0.55               # compositor flash: brightness added on strike f
 PALM_POWER = (0.0, 4.0, 30.0)   # palm light: off, charged, flash (W)
 CLOUD_FLASH = 3.0e4             # the strike's light in the clouds (W)
 RIM_FLASH = 8.0e3               # the strike's red rim light on both characters (W)
-MOUTH_LIGHT, CHEST_LIGHT = 120.0, 100.0   # the dragon's glow at the roar (W)
+# The dragon's glow at the roar (W), and the mouth's glow sphere at its peak. Kept low: the dragon
+# stands in the middle, behind the page's heading, and a bright roar there competes with it.
+MOUTH_LIGHT, CHEST_LIGHT = 50.0, 35.0
+MOUTH_GLOW = 3.0
 SKY_DIM = 0.6                   # world and cloud brightness during the summon (1 = unchanged)
 BLOOM = (0.8, 0.6, 0.55)        # threshold, strength, size 0-1 (compositor glare, Bloom)
 
@@ -121,9 +131,10 @@ IGRIS_SMOKE = 48                # dark puffs from the pool
 IGRIS_MOTES = 160               # blue sparks rising from the pool
 IGRIS_RIM = 500.0               # W: the blue light behind him once he is up
 IGRIS_EYE_GLOW = (14.0, 4.0)    # his eyes: the flash, then steady
+IGRIS_EYES_LIT = False          # he kneels throughout the video: his eyes stay dark (HERO.igris.kneel.eyesLit)
 # His eye slits, metres from between his feet: the EYES line of the model he rises in (x, y, z there
 # are x, z, -y here): igris_kneel.py's, since he rises kneeling (HERO.igris.kneel.eyes on the page).
-IGRIS_EYES = ((0.082, -0.455, 1.023), (0.032, -0.475, 0.992))
+IGRIS_EYES = ((0.05, -0.164, 1.03), (-0.008, -0.16, 1.016))
 SHADOW_BLUE = (0.044, 0.37, 1.0)    # the page's #3BA4FF (linear)
 SHADOW_VIOLET = (0.2, 0.107, 1.0)   # the page's #7b5cff (linear)
 EYE_BLUE = (0.09, 0.56, 1.0)        # the page's #55c6ff (linear), as the character's eyes
@@ -862,7 +873,7 @@ def dragon_glows(dr):
     for o, bone in ((s, DRAGON_JAW), (lm, DRAGON_JAW), (lc, DRAGON_CHEST)):
         bone_child(o, rig, bone)
     pk = ROAR_PEAK
-    key_socket(strength_node(m), [(1, 0.0), (pk - 8, 0.0), (pk - 1, 3.0), (pk + 2, 7.0), (80, 5.0), (92, 0.0)])
+    key_socket(strength_node(m), [(1, 0.0), (pk - 8, 0.0), (pk - 1, MOUTH_GLOW * 0.45), (pk + 2, MOUTH_GLOW), (80, MOUTH_GLOW * 0.7), (92, 0.0)])
     for light, peak in ((lm, MOUTH_LIGHT), (lc, CHEST_LIGHT)):
         key_prop(light.data, 'energy', [(1, 0.0), (pk - 10, 0.0), (pk - 2, peak * 0.5), (pk + 2, peak), (80, peak * 0.7), (94, 0.0)])
     return s
@@ -1053,6 +1064,8 @@ def sparks_and_embers(ch, dr, palm_at, cam):
     particle_object('Embers', P, L * 0.8, rng.uniform(0.005, 0.011, N), mat_effect('Embers', ORANGE, 9.0, per_instance=True))
 
     # 3. From the dragon's mouth at the roar: embers, and a little smoke.
+    if not VIDEO_DRAGON:
+        return
     bpy.context.scene.frame_set(ROAR_PEAK)
     rig = dr.obj
     M = rig.matrix_world
@@ -1263,6 +1276,8 @@ def igris_lights(ig, home):
         rim.light_linking.receiver_collection = only
 
     # The eyes, placed with him standing (at the end), then carried by him.
+    if not IGRIS_EYES_LIT:
+        return
     sc = bpy.context.scene
     sc.frame_set(FRAME_END)
     M = ig.matrix_world.copy()
@@ -1330,6 +1345,36 @@ def igris_place():
     yaw = math.degrees(ig.rotation_euler.z)
     log(f'IGRIS (for HERO.igris.place in src/app/components/dragon/hero.ts): '
         f'{{ x: {f.x:.4f}, y: {f.z:.4f}, scale: {u.z - f.z:.4f}, behind: {feet.y:.3f}, yawDeg: {yaw:.1f} }}')
+
+
+def dragon_place():
+    """Where the dragon stands, as the page places it (HERO.layout.place), measured like Igris: the
+    ground under its chest seen through the camera on the character's plane (y = 0), in metres; how
+    big one of the model's own units looks there (plane metres per raw unit); how far behind the
+    character it really is, and how many times further from the camera than his plane (`depth`: the
+    page pushes it back that far along the line of sight); the height of its head bone seen on the
+    plane (`headY`: the page sizes it so its head is there); and its turn."""
+    rig = bpy.data.objects.get(DRAGON_ARMATURE)
+    if rig is None:
+        return
+    sc = bpy.context.scene
+    sc.frame_set(FRAME_END)
+    C = sc.camera.matrix_world.translation.copy()
+    chest = rig.matrix_world @ rig.pose.bones[DRAGON_CHEST].head
+    root = rig.parent
+    while root.parent:
+        root = root.parent
+    ground = Vector((chest.x, chest.y, root.matrix_world.translation.z))   # its feet's level
+    raw = root.matrix_world.to_scale().x   # metres per unit of the glTF scene (the page's raw units)
+
+    def onto(p):
+        return C + (p - C) * ((0.0 - C.y) / (p.y - C.y))
+    f, u = onto(ground), onto(ground + Vector((0, 0, 1)))
+    h = onto(rig.matrix_world @ rig.pose.bones[DRAGON_HEAD].head)
+    yaw = math.degrees(root.rotation_euler.z) - 180.0
+    log(f'DRAGON (for HERO.layout.place in src/app/components/dragon/hero.ts): '
+        f'{{ x: {f.x:.4f}, y: {f.z:.4f}, headY: {h.z:.4f}, scale: {(u.z - f.z) * raw:.4f}, behind: {ground.y:.3f}, '
+        f'depth: {(ground.y - C.y) / (0.0 - C.y):.4f}, yawDeg: {yaw:.1f} }}')
 
 
 # ----------------------------------------------------------------------------- camera, sky, compositor
@@ -1473,8 +1518,14 @@ def left_extent(frames=None):
             if len(x) and (o.name not in worst or x.min() < worst[o.name][0]):
                 worst[o.name] = (float(x.min()), f)
     clear = True
+    dragon = {o.name for o in meshes if any(m.type == 'ARMATURE' and m.object.name == DRAGON_ARMATURE for m in o.modifiers)}
     for name, (x, f) in sorted(worst.items()):
         ok = x >= LEFT_FREE
+        # The dragon stands far back in the middle: its wings may pass behind the text (the video is
+        # under the text column, as the live dragon is), so it is reported but not counted.
+        if name in dragon:
+            log(f'left edge of {name} (dragon, may pass behind the text): {x:.3f} of the frame, at frame {f}')
+            continue
         clear &= ok
         log(f'left edge of {name}: {x:.3f} of the frame, at frame {f}' + ('' if ok else f'  CROSSES LEFT_FREE {LEFT_FREE}'))
     return clear
@@ -1527,7 +1578,9 @@ def build():
     palm_at = shock_rings(palm, cam)
     flashes = lightning(root.matrix_world.translation, cam)
     flash_lights(flashes, root.matrix_world.translation)
-    dragon_glows(dr)
+    if VIDEO_DRAGON:
+        dragon_glows(dr)
+    show_dragon(VIDEO_DRAGON)
     sparks_and_embers(ch, dr, palm_at, cam)
     igris_rise()
     camera_shake(cam)
@@ -1539,11 +1592,26 @@ def build():
     ok = all([ok, ch.check_end(FRAME_END), dr.check_end(FRAME_END)])   # again, after any fix
     clear = left_extent()
     igris_place()
+    dragon_place()
     sc.frame_set(FRAME_START)
     path = os.path.join(OUT_DIR, 'summon.blend')
     bpy.ops.wm.save_as_mainfile(filepath=path)
     log('saved', path, '| end pose OK' if ok else '| END POSE DIFFERS', '| no flips' if flips else '| FLIPS LEFT',
         '| left clear' if clear else '| CROSSES THE LEFT')
+
+
+def show_dragon(visible):
+    """Draws the dragon in renders, or leaves it out (VIDEO_DRAGON): its rig and the meshes it deforms."""
+    rig = bpy.data.objects.get(DRAGON_ARMATURE)
+    if rig is None:
+        return
+    n = 0
+    for o in bpy.data.objects:
+        deformed = any(m.type == 'ARMATURE' and m.object == rig for m in getattr(o, 'modifiers', []))
+        if o is rig or deformed or o.parent is rig:
+            o.hide_render = not visible
+            n += 1
+    log(f'dragon {"drawn" if visible else "left out of the video"} ({n} objects)')
 
 
 def set_backdrop(visible):
@@ -1590,6 +1658,8 @@ def render():
     sc = bpy.context.scene
     poster_window()
     igris_place()
+    dragon_place()
+    show_dragon(VIDEO_DRAGON)
     set_backdrop(False)
     seq = os.path.join(OUT_DIR, 'summon')
     os.makedirs(seq, exist_ok=True)
@@ -1603,11 +1673,11 @@ def render():
     mov = os.path.join(OUT_DIR, 'summon.mov')
     cmds = [
         ['ffmpeg', '-y', '-framerate', '30', '-start_number', str(FRAME_START), '-i', frames,
-         '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '28', '-row-mt', '1',
+         '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '33', '-row-mt', '1',
          '-auto-alt-ref', '0', webm],
         ['ffmpeg', '-y', '-framerate', '30', '-start_number', str(FRAME_START), '-i', frames,
          '-c:v', 'hevc_videotoolbox', '-allow_sw', '1', '-alpha_quality', '0.9', '-tag:v', 'hvc1',
-         '-b:v', '12M', '-movflags', '+faststart', mov],
+         '-b:v', '7M', '-movflags', '+faststart', mov],
     ]
     for c in cmds:
         log('$', ' '.join(c))

@@ -49,7 +49,7 @@ import type { StageRef } from './Ground';
  * byte (in parallel with the main bundle) — see the <link rel="preload"> there.
  * Bump `v` (here and in index.html) when the model changes: the file name is not hashed.
  */
-export const DRAGON_MODEL_URL = `${import.meta.env.BASE_URL}models/red-dragon.glb?v=5`;
+export const DRAGON_MODEL_URL = `${import.meta.env.BASE_URL}models/red-dragon.glb?v=7`;
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
@@ -531,6 +531,13 @@ export function Dragon({ director, summoned, reducedMotion, stage, layout, baseC
     flightPose: null as Pose | null,
     /** When the visitor skipped the intro mid-flight: a lightning flash hides the jump. */
     skipAt: -10,
+    /** Half-rate posing while quiet: frames counted, and the time since the bones were last posed. */
+    poseFrame: 0,
+    poseDt: 0,
+    /** Looking up at a strike: how far (0..1), how long it still holds, and which side (+1 = right). */
+    strike: 0,
+    strikeHold: 0,
+    strikeSide: 1,
   });
 
   useEffect(() => {
@@ -633,6 +640,10 @@ export function Dragon({ director, summoned, reducedMotion, stage, layout, baseC
     director.flash = flash;
     director.shadow = shadow;
 
+    // The strike it looks up at: held a moment after the flash, on the side of the sky it lit.
+    if (flash > 0.3 && s.strikeHold <= 0) s.strikeSide = director.flashDir.x >= 0 ? 1 : -1;
+    s.strikeHold = flash > 0.3 ? HERO_IDLE.strikeHoldS : Math.max(0, s.strikeHold - dt);
+    s.strike = THREE.MathUtils.damp(s.strike, s.strikeHold > 0 && !reducedMotion ? 1 : 0, s.strikeHold > 0 ? 3 : 1.2, dt);
     const landed = t >= INTRO.landAt;
     if (landed && director.impactTime < 0 && !reducedMotion && !director.introSkipped) director.impactTime = director.time - (t - INTRO.landAt);
     const impact = reducedMotion || director.introSkipped ? 0 : impactEnvelope(t);
@@ -700,92 +711,110 @@ export function Dragon({ director, summoned, reducedMotion, stage, layout, baseC
     const settled = landed ? Math.max(0, Math.sin(t * 0.6)) * 0.08 : 0;
     director.gust = Math.min(1.4, downstroke * fly.wings * (1 - fly.lift) * 0.9 + downstroke * w.flap * near * 0.9 + w.flare * near * (0.5 + downstroke * 0.4) + impact * 1.2 + settled);
 
-    const held = w.flare + w.stand;
-    // The wing-beat pose for the fly-away is taken first, before the landed pose is laid over it.
-    if (fly.wings > 0 && held >= 1) {
-      applyPose(rig.bones, rig.basePose);
-      mixer.mixer.update(dt);
-      if (!s.flightPose) s.flightPose = snapshot(rig.bones);
-      else
-        for (let i = 0; i < rig.bones.length; i++) {
-          s.flightPose[i].p.copy(rig.bones[i].position);
-          s.flightPose[i].q.copy(rig.bones[i].quaternion);
-          s.flightPose[i].s.copy(rig.bones[i].scale);
-        }
-    }
-    if (held < 1) {
-      applyPose(rig.bones, rig.basePose);
-      mixer.mixer.update(dt);
-    } else {
-      applyPose(rig.bones, rig.standPose);
-    }
-    // Touch down with the wings still out, hold, then fold them into the guard pose.
     const fold = wingFold(t, reducedMotion);
-    blendTowardPoses(rig.bones, rig.flarePose, rig.spreadPose, held > 0 ? w.stand / held : 0, held);
-    blendTowardPoses(rig.bones, rig.standPose, rig.standPose, 0, fold * w.stand);
-
-    // The summon roar throws the wings open again; they fold back as it ends.
-    const summonOpen = sinceSummon < 0 ? 0 : roarTurn(sinceSummon - SUMMON.roarAt) * HERO.summonWings * (reducedMotion ? 0.4 : 1);
-    if (summonOpen > 0) blendTowardPoses(rig.bones, rig.spreadPose, rig.spreadPose, 0, summonOpen);
-
-    // ---- Head: loom over the character, then glance after the pointer --------
     // Idle breath once landed: chest swells, wings and head lift a little (both sides alike).
     const breath = (1 - Math.cos((2 * Math.PI * t) / HERO_IDLE.period)) / 2;
-    blendTowardPoses(rig.bones, rig.breathPose, rig.breathPose, 0, breath * w.stand * fold);
-    rig.chest?.scale.multiplyScalar(1 + (HERO_IDLE.breathScale - 1) * breath * w.stand + (FIRE.chestSwell - 1) * breathFire.inhale);
-    const loom = reducedMotion ? 1 : smoothstep(INTRO.loomStart, INTRO.loomEnd, t);
-    const lookWeight = loom * (1 - turn);
-    // Roar: swing the head away from the character (toward screen centre), into profile.
-    const away = st.landing.x >= 0 ? 1 : -1;
-    const roarYaw = away * ROAR_TURN_SIGN * THREE.MathUtils.degToRad(ROAR.turnDeg) * turn;
-    s.lookYaw = THREE.MathUtils.damp(s.lookYaw, director.pointer.x * deg(HERO_IDLE.followDeg) * lookWeight, 2, dt);
-    s.lookPitch = THREE.MathUtils.damp(s.lookPitch, director.pointer.y * deg(HERO_IDLE.followPitchDeg) * lookWeight, 2, dt);
-    // Idling: now and then it looks over at the character (the opposite way to the roar's turn).
     const idle = w.stand * fold * (1 - fly.wings);
-    const move = idleMove(t - SETTLED_TIME, HERO_IDLE.moveEvery[0], HERO_IDLE.moveEvery[1]);
-    const moveAmount = reducedMotion || sinceSummon >= 0 ? 0 : move.amount * (1 - turn) * (1 - fly.wings);
-    const glanceYaw = move.kind === 0 ? -away * ROAR_TURN_SIGN * THREE.MathUtils.degToRad(HERO_IDLE.glanceDeg) * moveAmount : 0;
-    const tilt = move.kind === 1 ? THREE.MathUtils.degToRad(HERO_IDLE.tiltDeg) * moveAmount : 0;
     director.idle = idle;
-    const neckCount = Math.max(1, rig.neck.length);
-    for (let i = 0; i < rig.neck.length; i++) {
-      const bone = rig.neck[i];
-      const k = (i + 1) / neckCount;
-      rotateLocal(bone, 0, 0, 1, ((-s.lookYaw + roarYaw + glanceYaw) / neckCount) * (0.6 + k * 0.8));
-      rotateLocal(bone, 1, 0, 0, -s.lookPitch / neckCount);
-    }
-    if (rig.head) {
-      rotateLocal(rig.head, 1, 0, 0, deg(ROAR.headLiftDeg) * roar + deg(FIRE.headRaiseDeg) * Math.max(breathFire.inhale * 0.6, breathFire.fire));
-      rotateLocal(rig.head, 0, 1, 0, tilt);
-    }
-    if (rig.jaw) {
-      // The flight pose roars open-mouthed; once landed the jaw shuts (the stance clip leaves it
-      // hanging open), and the roar opens it from there. The jaw is a pure local-X hinge.
-      const q = rig.jaw.quaternion;
-      const posed = 2 * Math.atan2(q.x, q.w);
-      // With the fire breath on, it flies in with its mouth shut and opens it only for the flame.
-      const closed = THREE.MathUtils.lerp(posed, THREE.MathUtils.degToRad(ROAR.closedJawDeg), FIRE.enabled ? 1 : w.stand);
-      q.setFromAxisAngle(_xAxis, closed - THREE.MathUtils.degToRad(ROAR.openDeg) * Math.max(roar, breathFire.fire * FIRE.jawOpen));
-    }
 
-    // Fly-away: the whole body eases into the wing-beat.
-    if (fly.wings > 0 && s.flightPose && held >= 1) {
-      // The flight pose sits elsewhere in the model than the landed one: hold the chest where it
-      // is while the body changes shape, so only `fly.lift` moves the dragon.
-      rig.chest?.updateWorldMatrix(true, false);
-      rig.chest?.getWorldPosition(_chestBefore);
-      blendTowardPoses(rig.bones, s.flightPose, s.flightPose, 0, fly.wings);
-      rig.chest?.updateWorldMatrix(true, false);
-      rig.chest?.getWorldPosition(_chestAfter);
-      if (rig.chest) g.position.add(_chestBefore.sub(_chestAfter));
-    }
+    // Standing still far back, the bones are posed every other frame (the pose math over its 266
+    // bones is most of the dragon's CPU time); anything that moves fast poses every frame.
+    const quiet =
+      HERO_IDLE.halfRate && idle >= 1 && fly.wings === 0 && director.flyTarget === 0 && roar === 0 && turn === 0 &&
+      sinceSummon < 0 && breathFire.inhale === 0 && breathFire.fire === 0;
+    s.poseDt += dt;
+    s.poseFrame++;
+    const poseNow = !quiet || s.poseFrame % 2 === 0;
+    const pdt = s.poseDt;
+    if (poseNow) {
+      s.poseDt = 0;
+      const held = w.flare + w.stand;
+      // The wing-beat pose for the fly-away is taken first, before the landed pose is laid over it.
+      if (fly.wings > 0 && held >= 1) {
+        applyPose(rig.bones, rig.basePose);
+        mixer.mixer.update(pdt);
+        if (!s.flightPose) s.flightPose = snapshot(rig.bones);
+        else
+          for (let i = 0; i < rig.bones.length; i++) {
+            s.flightPose[i].p.copy(rig.bones[i].position);
+            s.flightPose[i].q.copy(rig.bones[i].quaternion);
+            s.flightPose[i].s.copy(rig.bones[i].scale);
+          }
+      }
+      if (held < 1) {
+        applyPose(rig.bones, rig.basePose);
+        mixer.mixer.update(pdt);
+      } else {
+        applyPose(rig.bones, rig.standPose);
+      }
+      // Touch down with the wings still out, hold, then fold them into the guard pose.
+      blendTowardPoses(rig.bones, rig.flarePose, rig.spreadPose, held > 0 ? w.stand / held : 0, held);
+      blendTowardPoses(rig.bones, rig.standPose, rig.standPose, 0, fold * w.stand);
 
-    // ---- Tail: travelling wave, livelier in flight, a heavy sway at rest ------
-    const tailEnergy = landed ? 0.6 * HERO_IDLE.tailSway : 1.4;
-    for (let i = 0; i < rig.tail.length; i++) {
-      const falloff = 0.4 + (i / rig.tail.length) * 0.9;
-      rotateLocal(rig.tail[i], 0, 0, 1, Math.sin(t * 1.2 - i * 0.42) * 0.05 * falloff * tailEnergy);
-      rotateLocal(rig.tail[i], 1, 0, 0, Math.sin(t * 0.8 - i * 0.35) * 0.025 * falloff);
+      // The summon roar throws the wings open again; they fold back as it ends.
+      const summonOpen = sinceSummon < 0 ? 0 : roarTurn(sinceSummon - SUMMON.roarAt) * HERO.summonWings * (reducedMotion ? 0.4 : 1);
+      if (summonOpen > 0) blendTowardPoses(rig.bones, rig.spreadPose, rig.spreadPose, 0, summonOpen);
+      // Now and then, standing quiet, it settles its wings: they ease part-way open and fold again.
+      const settle = reducedMotion ? 0 : idleMove(t - SETTLED_TIME - HERO_IDLE.wingSettleEvery[0] / 2, HERO_IDLE.wingSettleEvery[0], HERO_IDLE.wingSettleEvery[1]).amount;
+      if (settle > 0) blendTowardPoses(rig.bones, rig.spreadPose, rig.spreadPose, 0, settle * HERO_IDLE.wingSettle * idle);
+
+      // ---- Head: loom over the character, then glance after the pointer --------
+      blendTowardPoses(rig.bones, rig.breathPose, rig.breathPose, 0, breath * w.stand * fold);
+      rig.chest?.scale.multiplyScalar(1 + (HERO_IDLE.breathScale - 1) * breath * w.stand + (FIRE.chestSwell - 1) * breathFire.inhale);
+      const loom = reducedMotion ? 1 : smoothstep(INTRO.loomStart, INTRO.loomEnd, t);
+      const lookWeight = loom * (1 - turn);
+      // Roar: swing the head away from the character (toward screen centre), into profile.
+      const away = st.landing.x >= 0 ? 1 : -1;
+      const roarYaw = away * ROAR_TURN_SIGN * THREE.MathUtils.degToRad(ROAR.turnDeg) * turn;
+      // A strike makes it look up toward the bolt, then back, the way the pointer does.
+      const strike = s.strike * idle;
+      s.lookYaw = THREE.MathUtils.damp(s.lookYaw, (director.pointer.x * deg(HERO_IDLE.followDeg) + s.strikeSide * deg(HERO_IDLE.strikeDeg) * strike) * lookWeight, 2, pdt);
+      s.lookPitch = THREE.MathUtils.damp(s.lookPitch, (director.pointer.y * deg(HERO_IDLE.followPitchDeg) + deg(HERO_IDLE.strikeLiftDeg) * strike) * lookWeight, 2, pdt);
+      // Idling: now and then it looks over at the character (the opposite way to the roar's turn).
+      const move = idleMove(t - SETTLED_TIME, HERO_IDLE.moveEvery[0], HERO_IDLE.moveEvery[1]);
+      const moveAmount = reducedMotion || sinceSummon >= 0 ? 0 : move.amount * (1 - turn) * (1 - fly.wings);
+      const glanceYaw = move.kind === 0 ? -away * ROAR_TURN_SIGN * THREE.MathUtils.degToRad(HERO_IDLE.glanceDeg) * moveAmount : 0;
+      const tilt = move.kind === 1 ? THREE.MathUtils.degToRad(HERO_IDLE.tiltDeg) * moveAmount : 0;
+      const neckCount = Math.max(1, rig.neck.length);
+      for (let i = 0; i < rig.neck.length; i++) {
+        const bone = rig.neck[i];
+        const k = (i + 1) / neckCount;
+        rotateLocal(bone, 0, 0, 1, ((-s.lookYaw + roarYaw + glanceYaw) / neckCount) * (0.6 + k * 0.8));
+        rotateLocal(bone, 1, 0, 0, -s.lookPitch / neckCount);
+      }
+      if (rig.head) {
+        rotateLocal(rig.head, 1, 0, 0, deg(ROAR.headLiftDeg) * roar + deg(FIRE.headRaiseDeg) * Math.max(breathFire.inhale * 0.6, breathFire.fire));
+        rotateLocal(rig.head, 0, 1, 0, tilt);
+      }
+      if (rig.jaw) {
+        // The flight pose roars open-mouthed; once landed the jaw shuts (the stance clip leaves it
+        // hanging open), and the roar opens it from there. The jaw is a pure local-X hinge.
+        const q = rig.jaw.quaternion;
+        const posed = 2 * Math.atan2(q.x, q.w);
+        // With the fire breath on, it flies in with its mouth shut and opens it only for the flame.
+        const closed = THREE.MathUtils.lerp(posed, THREE.MathUtils.degToRad(ROAR.closedJawDeg), FIRE.enabled ? 1 : w.stand);
+        q.setFromAxisAngle(_xAxis, closed - THREE.MathUtils.degToRad(ROAR.openDeg) * Math.max(roar, breathFire.fire * FIRE.jawOpen));
+      }
+
+      // Fly-away: the whole body eases into the wing-beat.
+      if (fly.wings > 0 && s.flightPose && held >= 1) {
+        // The flight pose sits elsewhere in the model than the landed one: hold the chest where it
+        // is while the body changes shape, so only `fly.lift` moves the dragon.
+        rig.chest?.updateWorldMatrix(true, false);
+        rig.chest?.getWorldPosition(_chestBefore);
+        blendTowardPoses(rig.bones, s.flightPose, s.flightPose, 0, fly.wings);
+        rig.chest?.updateWorldMatrix(true, false);
+        rig.chest?.getWorldPosition(_chestAfter);
+        if (rig.chest) g.position.add(_chestBefore.sub(_chestAfter));
+      }
+
+      // ---- Tail: travelling wave, livelier in flight, a heavy sway at rest ------
+      const tailEnergy = landed ? 0.6 * HERO_IDLE.tailSway : 1.4;
+      for (let i = 0; i < rig.tail.length; i++) {
+        const falloff = 0.4 + (i / rig.tail.length) * 0.9;
+        rotateLocal(rig.tail[i], 0, 0, 1, Math.sin(t * 1.2 - i * 0.42) * 0.05 * falloff * tailEnergy);
+        rotateLocal(rig.tail[i], 1, 0, 0, Math.sin(t * 0.8 - i * 0.35) * 0.025 * falloff);
+      }
     }
 
     // ---- Material ------------------------------------------------------
@@ -801,20 +830,25 @@ export function Dragon({ director, summoned, reducedMotion, stage, layout, baseC
     uniforms.uDesaturate.value = HERO_LOOK.desaturate * w.stand;
     uniforms.uDim.value = 1 - (1 - HERO_LOOK.dim) * w.stand;
     uniforms.uHaze.value = HERO_LOOK.haze * w.stand;
+    // The edges fade with the distance as the body does, and flare back as lightning strikes. As a
+    // shadow soldier it keeps half of its blue edge light: that light is what shapes it then.
+    uniforms.uRimHaze.value = HERO_LOOK.rimHaze * w.stand * (1 - flash) * (1 - 0.5 * shadow);
+    // The same darkening as the body, so its edges and wings are lit like its torso; a strike lifts it.
+    uniforms.uAddDim.value = THREE.MathUtils.lerp(1, uniforms.uDim.value, 1 - flash);
     uniforms.uEyeGlow.value = THREE.MathUtils.lerp(1, eyeGlow(t, HERO_IDLE.blinkEvery), idle);
     uniforms.uBackRim.value = HERO.fx.backRim;
     uniforms.uToon.value = HERO.toon.amount;
     uniforms.uToonRange.value = HERO.toon.range;
     uniforms.uToonTones.value.fromArray(HERO.toon.tones);
     uniforms.uLava.value =
-      THREE.MathUtils.lerp(HERO.lava.low, HERO.lava.high, breath) * w.stand * (1 - shadow) + roar * 2 + breathFire.inhale * 3 + fireFlicker * 2;
+      THREE.MathUtils.lerp(HERO.lava.low, HERO.lava.high, breath) * w.stand * (1 - shadow) + roar * 2 * HERO.roarGlow + breathFire.inhale * 3 + fireFlicker * 2;
     uniforms.uLavaColor.value.set(HERO.lava.color);
     const fog = frame.scene.fog as THREE.FogExp2 | null;
     if (fog) uniforms.uHazeColor.value.copy(fog.color);
     uniforms.uReveal.value = reducedMotion ? 1 : Math.max(smoothstep(0.45, 0.85, u), flash * 0.5) * director.fadeIn;
     uniforms.uRimStrength.value =
-      HERO.storm.restRim * (0.45 + smoothstep(0.3, 0.9, u) * 0.55) + roar * 1.4 + flash * HERO.storm.lightning.rim + impact * 0.6 + shadow * 0.35;
-    const emissive = baseEmissive * (1 + roar * 1.2 + shadow * 0.5 + fireFlicker * 2);
+      HERO.storm.restRim * (0.45 + smoothstep(0.3, 0.9, u) * 0.55) + roar * 1.4 * HERO.roarGlow + flash * HERO.storm.lightning.rim + impact * 0.6 + shadow * 0.35;
+    const emissive = baseEmissive * (1 + roar * 1.2 * HERO.roarGlow + shadow * 0.5 + fireFlicker * 2);
     for (const m of materials) m.emissiveIntensity = emissive;
     _color.copy(KAMISH_RED).lerp(SHADOW_VIOLET, shadow * 0.5).lerp(SHADOW_BLUE, shadow * 0.7);
 
@@ -827,7 +861,7 @@ export function Dragon({ director, summoned, reducedMotion, stage, layout, baseC
     if (mouthLight.current && rig.jaw) {
       rig.jaw.updateWorldMatrix(true, false);
       rig.jaw.getWorldPosition(mouthLight.current.position);
-      mouthLight.current.intensity = roar * 40 + fireFlicker * FIRE.light;
+      mouthLight.current.intensity = roar * 40 * HERO.roarGlow + fireFlicker * FIRE.light;
       mouthLight.current.distance = span * 0.8;
       mouthLight.current.color.copy(_color);
     }
