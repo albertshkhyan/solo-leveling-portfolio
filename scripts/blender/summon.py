@@ -105,7 +105,8 @@ SKY_DIM = 0.6                   # world and cloud brightness during the summon (
 BLOOM = (0.8, 0.6, 0.55)        # threshold, strength, size 0-1 (compositor glare, Bloom)
 
 # --- Igris (scripts/blender/igris.py, placed by summon_scene.py), who rises out of a pool of shadow
-# at ARISE and is still standing at the end. Left out if the scene has no object of this name.
+# at ARISE, kneeling, and is still kneeling at the end (he stands on the page, when the System is
+# called). Left out if the scene has no object of this name.
 IGRIS = 'Igris'
 IGRIS_POOL = (22, 34)           # the pool spreads at his feet
 IGRIS_RISE = (30, 74)           # he rises out of it (the page shows ARISE at frame 31, 1 s in)
@@ -120,8 +121,9 @@ IGRIS_SMOKE = 48                # dark puffs from the pool
 IGRIS_MOTES = 160               # blue sparks rising from the pool
 IGRIS_RIM = 500.0               # W: the blue light behind him once he is up
 IGRIS_EYE_GLOW = (14.0, 4.0)    # his eyes: the flash, then steady
-# His eye slits, metres from between his feet: igris.py's EYES line (x, y, z there are x, z, -y here).
-IGRIS_EYES = ((0.082, -0.07, 1.759), (0.032, -0.106, 1.759))
+# His eye slits, metres from between his feet: the EYES line of the model he rises in (x, y, z there
+# are x, z, -y here): igris_kneel.py's, since he rises kneeling (HERO.igris.kneel.eyes on the page).
+IGRIS_EYES = ((0.082, -0.455, 1.023), (0.032, -0.475, 0.992))
 SHADOW_BLUE = (0.044, 0.37, 1.0)    # the page's #3BA4FF (linear)
 SHADOW_VIOLET = (0.2, 0.107, 1.0)   # the page's #7b5cff (linear)
 EYE_BLUE = (0.09, 0.56, 1.0)        # the page's #55c6ff (linear), as the character's eyes

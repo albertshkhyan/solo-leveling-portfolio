@@ -9,7 +9,9 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { hasSeenIntro } from './dragon/introMemory';
 import { HERO } from './dragon/hero';
 import { ARISE_POSE } from './dragon/choreography';
-import type { IgrisCall } from './dragon/DragonScene';
+import type { IgrisCall, SceneApi } from './dragon/DragonScene';
+import { SystemPanel } from './SystemPanel';
+import type { SystemProfileId } from '@/data/systemProfiles';
 import { containedImageRect } from './dragon/imageRect';
 import {
   SUMMON_VIDEO,
@@ -95,6 +97,13 @@ export function HeroSection() {
   const [systemTarget, setSystemTarget] = useState(false);
   const [system, setSystem] = useState<SystemPhase>('closed');
   const [characterBox, setCharacterBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  // Igris, once he has stood up at the System's call, is a click target of his own (an element the
+  // scene keeps over his body) that opens the System's status window on the page, with his profile.
+  const [igrisStood, setIgrisStood] = useState(false);
+  const [panel, setPanel] = useState<SystemProfileId | null>(null);
+  const [igrisOpened, setIgrisOpened] = useState(false);
+  const igrisTargetRef = useRef<HTMLButtonElement>(null);
+  const sceneApi = useRef<SceneApi | null>(null);
   // The video downloaded ahead of the click (preloadVideo), and the address it is played from.
   const videoDownload = useRef<{ controller: AbortController; done: boolean } | null>(null);
   const videoBlobUrl = useRef<string | null>(null);
@@ -257,6 +266,15 @@ export function HeroSection() {
     setSystem((phase) => (phase === 'closed' ? 'opening' : phase));
   };
 
+  // Clicked on Igris: his status window, unless the click was really on his master, who stands in
+  // front of him (the scene says who is under the pointer). A key press on the target is his.
+  const onIgrisClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const byKeyboard = e.detail === 0;
+    if (!byKeyboard && sceneApi.current && sceneApi.current.hitTest(e.clientX, e.clientY) === 'jinwoo') return;
+    setIgrisOpened(true);
+    setPanel('igris');
+  };
+
   // Where his picture shows in its column (its element's box is taller, the picture at its
   // bottom), for the click target over him.
   useLayoutEffect(() => {
@@ -391,6 +409,9 @@ export function HeroSection() {
               charging={charging}
               system={system !== 'closed'}
               onSystemOpened={() => setSystem('open')}
+              igrisTarget={igrisTargetRef}
+              onIgrisStood={() => setIgrisStood(true)}
+              sceneApi={sceneApi}
               characterImg={characterRef}
               textColumn={textColumnRef}
               onCharacterReady={() => setCharacterInScene(true)}
@@ -428,6 +449,33 @@ export function HeroSection() {
           ))}
         </video>
       )}
+
+      {/* Igris, standing: the click target the scene keeps over his body (hidden until it has placed it),
+          above the character's column (z-10), which it may overlap: the click then asks the scene who was hit */}
+      {igrisStood && (
+        <button
+          ref={igrisTargetRef}
+          type="button"
+          onClick={onIgrisClick}
+          aria-label="Igris: open his status window"
+          className="absolute z-20 cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7b5cff]/80"
+          style={{ left: 0, top: 0, width: 0, height: 0, visibility: 'hidden' }}
+        >
+          {!igrisOpened && (
+            <motion.span
+              className="absolute left-1/2 -translate-x-1/2 bottom-3 flex items-center gap-2 px-3 py-1.5 rounded-full text-xs sm:text-sm text-[#b9a6ff] bg-[#0B0F14]/70 border border-[#7b5cff]/50 backdrop-blur whitespace-nowrap pointer-events-none"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: [0, 1, 1], y: 0, boxShadow: ['0 0 0 rgba(123,92,255,0)', '0 0 18px rgba(123,92,255,0.4)', '0 0 0 rgba(123,92,255,0)'] }}
+              transition={{ opacity: { duration: 0.6, delay: 1.2 }, y: { duration: 0.5, delay: 1.2 }, boxShadow: { duration: 2.4, repeat: Infinity, ease: 'easeInOut' } }}
+              aria-hidden
+            >
+              <MousePointerClick className="w-4 h-4" />
+              Igris
+            </motion.span>
+          )}
+        </button>
+      )}
+      <SystemPanel profile={panel} onClose={() => setPanel(null)} />
 
       {characterInScene && introPlaying && !skipIntro && (
         <button

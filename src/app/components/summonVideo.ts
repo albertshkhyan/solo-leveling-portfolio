@@ -5,8 +5,8 @@
  */
 export const SUMMON_VIDEO = {
   /** VP9 with alpha (Chrome, Firefox, Edge) and HEVC with alpha (Safari). Bump `?v=` after a new render. */
-  webm: `${import.meta.env.BASE_URL}video/summon.webm?v=2`,
-  hevc: `${import.meta.env.BASE_URL}video/summon.mov?v=2`,
+  webm: `${import.meta.env.BASE_URL}video/summon.webm?v=3`,
+  hevc: `${import.meta.env.BASE_URL}video/summon.mov?v=3`,
   aspect: 16 / 9,
   /**
    * Where the poster's window falls in the video frame, as fractions of the frame (0..1 from its

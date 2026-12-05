@@ -26,6 +26,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 CHARACTER_GLB = os.path.join(REPO, 'public', 'models', 'jinwoo.glb')
 DRAGON_GLB = os.path.join(REPO, 'public', 'models', 'red-dragon.glb')
 IGRIS_GLB = os.path.join(REPO, 'public', 'models', 'igris.glb')
+# He rises kneeling (scripts/blender/igris_kneel.py) and stands only when the System is called, on
+# the page: the video has the kneeling model where it exists, else the standing one.
+IGRIS_KNEEL_GLB = os.path.join(REPO, 'public', 'models', 'igris-kneel.glb')
 
 CHARACTER_RIG = 'CharacterRig'
 DRAGON_POSE_CLIP = 'guard'          # the dragon's pose on the page (HERO_POSE.clip)
@@ -444,11 +447,13 @@ def build_dragon():
 
 # ----------------------------------------------------------------------------- Igris
 def build_igris():
-    """Igris, as the page has him (no rig): his own textured material, standing at IGRIS_LOC."""
-    if not os.path.exists(IGRIS_GLB):
-        print('NO IGRIS: missing', IGRIS_GLB)
+    """Igris, as the page has him (no rig): his own textured material, kneeling (or standing) at IGRIS_LOC."""
+    glb = IGRIS_KNEEL_GLB if os.path.exists(IGRIS_KNEEL_GLB) else IGRIS_GLB
+    if not os.path.exists(glb):
+        print('NO IGRIS: missing', glb)
         return None
-    new = import_glb(IGRIS_GLB)
+    print('IGRIS from', glb)
+    new = import_glb(glb)
     body = next(o for o in new if o.type == 'MESH')
     for o in new:
         if o is not body and o.type == 'EMPTY' and not o.children:

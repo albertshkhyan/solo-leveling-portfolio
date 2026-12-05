@@ -151,11 +151,54 @@ npx @gltf-transform/cli meshopt OUT_DIR/b.glb public/models/igris.glb
 ```
 
 Copy the `EYES {...}` line it prints into `HERO.igris.eyes.left` / `.right`
-(`src/app/components/dragon/hero.ts`) and into `IGRIS_EYES` in `summon.py` (whose axes are Blender's:
-x, -z, y), and bump `?v=` in `IGRIS_MODEL_URL` (`src/app/components/dragon/Igris.tsx`).
+(`src/app/components/dragon/hero.ts`): where the standing model's eye lights sit. Then give him his
+kneel (below), which also rewrites `igris.glb` with the wind's weights.
 
-He rises in the summon video: `summon_scene.py` stands him at `IGRIS_LOC` (behind the character, on
-the camera's side), and `summon.py` keys the rise (`IGRIS_*`: the pool, the rise, the smoke and sparks,
+## Kneeling, standing, and the wind (the shadow guardian)
+
+`igris_kneel.py` gives that model a skeleton (`BONES`: bone-heat weights on a welded copy, corrected
+by region: the sword rigid in his left hand, the cape and the plume on their own chains, the legs
+never following the cape), poses it kneeling, and exports a second still model,
+`public/models/igris-kneel.glb`. The website changes one still into the other with a sweep of shadow
+(`IGRIS_STAND` in `choreography.ts`, `Igris.tsx`), as it does for the character's poses: no skeleton
+is shipped, the rig stays in `OUT_DIR/igris_rig.blend`. Both exports also carry in their vertex
+colours' alpha how much the wind moves each vertex (the plume and the cape; nothing of the armour),
+as `wanderer.py` does for the character.
+
+```bash
+blender -b --factory-startup --python scripts/blender/igris_kneel.py -- OUT_DIR probe         # where his parts are: PARTS_*.png
+blender -b --factory-startup --python scripts/blender/igris_kneel.py -- OUT_DIR rig review    # skeleton and weights: igris_rig.blend, stress poses in rig_review/
+blender -b --factory-startup --python scripts/blender/igris_kneel.py -- OUT_DIR kneel review  # igris-kneel.glb, views in kneel_review/
+blender -b --factory-startup --python scripts/blender/igris_kneel.py -- OUT_DIR stand         # igris-stand.glb (with the wind's weights) and igris-portrait.png
+node scripts/models/pack-glb.mjs OUT_DIR/igris-kneel.glb public/models/igris-kneel.glb
+node scripts/models/pack-glb.mjs OUT_DIR/igris-stand.glb public/models/igris.glb
+cwebp -q 82 -alpha_q 100 -exact OUT_DIR/igris-portrait.png -o src/assets/igris-portrait.webp
+```
+
+The exports are uncompressed; `pack-glb.mjs` quantises and Meshopt-compresses them as
+`gltf-transform meshopt` would, with the meshoptimizer the site already depends on (no network
+install). The shipped `igris.glb` is the `stand` output, so the two stills have the same
+proportions, texture and placement, and the sweep between them shows no seam.
+
+The kneel is a knight's: the left knee up, the right knee, the right foot and the sword's point on
+the ground, the head bowed. The model's arms are short for its torso, so a fist on the ground would
+lay his chest on his knee; the right fist rests on the raised knee instead (`KNEEL`, with the heights
+aimed for in `GROUND_AIM`; the log's `GROUND` line says what touches the ground, and the right shin
+dips a few centimetres below it, which the page hides under the pool). Then:
+
+- Copy the `kneel` log's `EYES {...}` line into `HERO.igris.kneel.eyes` (`hero.ts`) and into
+  `IGRIS_EYES` in `summon.py` (whose axes are Blender's: x, -z, y): he rises kneeling, in the video
+  and on the page.
+- Bump `?v=` in `IGRIS_KNEEL_MODEL_URL` and `IGRIS_MODEL_URL` (`src/app/components/dragon/Igris.tsx`).
+- Re-render the summon video (below): `summon_scene.py` puts `igris-kneel.glb` in it when the file
+  exists, and `igris.glb` otherwise.
+
+The look of the living guardian (the hull of shadow-flame, the breathing and sway, the contact
+shadow, the wisps, the wind in the plume and cape) is set in `HERO.igris`, not in Blender
+(`Igris.tsx`, `ShadowAura.tsx`).
+
+He rises in the summon video, kneeling: `summon_scene.py` puts him at `IGRIS_LOC` (behind the
+character, on the camera's side), and `summon.py` keys the rise (`IGRIS_*`: the pool, the rise, the smoke and sparks,
 his eyes). After changing either, rebuild and re-render the video (`SUMMON_OUT_DIR` overrides the work
 folder, `~/solo-leveling-summon`):
 
@@ -168,9 +211,19 @@ cp OUT_DIR/summon.webm OUT_DIR/summon.mov public/video/
 
 `build` checks that he stays out of the left of the frame kept for the page's text, and prints an
 `IGRIS {...}` line: copy it into `HERO.igris.place`. It is where the video leaves him, which is where
-the page stands him once the video has played, and where he rises when the live scene plays the
-summon instead (the timings are the same frames, `IGRIS_RISE` in `choreography.ts`). Bump `?v=` in
-`SUMMON_VIDEO` (`src/app/components/summonVideo.ts`) after a new render.
+the page keeps him kneeling once the video has played, and where he rises when the live scene plays
+the summon instead (the timings are the same frames, `IGRIS_RISE` in `choreography.ts`). Bump `?v=`
+in `SUMMON_VIDEO` (`src/app/components/summonVideo.ts`) after a new render.
+
+## More shadows
+
+Two further generations were tried for the army, "Voidborne Archmage" and "Voidwing Sovereign": raw
+exports, one mesh each of 1.4M and 1.7M triangles (50 and 61 MB) with base colour, normal and
+roughness maps and no rig, so they are not on the page. To add one: build it as `igris.py` does
+(weld, ink, reduce, stand on the origin), find its regions with `probe`, write its `BONES` and
+poses, and pack it. On the page, the shadow materials, the aura hull, the wisps and the contact
+shadow (`Igris.tsx`, `ShadowAura.tsx`) are what a second shadow would reuse; the scene's hit test
+(`DragonScene.tsx`) finds any mesh tagged `userData.actor`.
 
 ## Previous character (no longer shipped)
 

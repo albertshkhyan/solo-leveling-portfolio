@@ -358,3 +358,68 @@ export const SYSTEM_POSE = {
 export function systemPose(t: number): PoseSweep {
   return poseSweep(t, SYSTEM_POSE.up);
 }
+
+/**
+ * Igris's stand. He rises kneeling (IGRIS_RISE, the kneeling model) and keeps kneeling until his
+ * master calls up the System (director.systemAt). Then, in seconds since that: he stirs (his eyes
+ * flare, the shadow gathers at his feet), a sweep of shadow passes up him (poseSweep) and behind it
+ * he is standing, his aura surges with it and settles, and he looks over at the phone before
+ * turning back to the viewer.
+ */
+export const IGRIS_STAND = {
+  /** The stir, until the sweep starts. */
+  rouse: [0.1, 0.5] as const,
+  /** The sweep of shadow that changes the kneeling model into the standing one. */
+  up: [0.5, 1.4] as const,
+  /** The aura's surge: up with the sweep, at its peak as the sweep ends, settled by the last. */
+  surge: [0.4, 1.4, 3.2] as const,
+  /** The burst of shadow at his feet as he comes up, dying away over `burstS`. */
+  burstAt: 0.55,
+  burstS: 0.7,
+  /** The glance toward the phone: turning from here, held until, back by (seconds). */
+  attend: [1.3, 2.6, 4.0] as const,
+} as const;
+
+export interface IgrisStandState extends PoseSweep {
+  /** 0..1: the stir before the sweep. */
+  rouse: number;
+  /** 0..1: the aura's surge. */
+  surge: number;
+  /** 0..1: the burst of shadow at his feet. */
+  burst: number;
+  /** 0..1: how far he is turned toward the phone. */
+  attend: number;
+}
+
+/** Where the stand is at `t` seconds since the System was called (before 0: he kneels). */
+export function igrisStand(t: number): IgrisStandState {
+  const S = IGRIS_STAND;
+  const p = poseSweep(t, S.up);
+  const [s0, s1, s2] = S.surge;
+  const [a0, a1, a2] = S.attend;
+  return {
+    ...p,
+    rouse: smoothstep(S.rouse[0], S.rouse[1], t),
+    surge: smoothstep(s0, s1, t) * (1 - smoothstep(s1, s2, t)),
+    burst: t < S.burstAt ? 0 : Math.exp((-(t - S.burstAt) * 3) / S.burstS),
+    attend: smoothstep(a0, a0 + 0.5, t) * (1 - smoothstep(a1, a2, t)),
+  };
+}
+
+export interface GuardianIdle {
+  /** -1..1: a slow sway, side to side. */
+  sway: number;
+  /** 0..1: one breath (0 breathed out, 1 breathed in). */
+  breath: number;
+  /** 0..1: the aura's shimmer, slowly changing. */
+  shimmer: number;
+}
+
+/** A guardian's idle at scene time `t`: alive but disciplined; every value is continuous. */
+export function guardianIdle(t: number, breathS: number): GuardianIdle {
+  return {
+    sway: Math.sin(t * 0.37) * 0.7 + Math.sin(t * 0.91 + 1.3) * 0.3,
+    breath: 0.5 - 0.5 * Math.cos((t * Math.PI * 2) / breathS),
+    shimmer: 0.5 + 0.5 * (Math.sin(t * 1.7) * 0.5 + Math.sin(t * 2.9 + 0.7) * 0.3 + Math.sin(t * 5.3 + 2.1) * 0.2),
+  };
+}

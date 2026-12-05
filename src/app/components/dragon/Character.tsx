@@ -10,7 +10,7 @@ import type { Stage } from './layout';
 import type { StageRef } from './Ground';
 import { ARISE_POSE, SYSTEM_POSE, arisePose, smoothstep, systemPose } from './choreography';
 import { CEL_GLSL, celUniforms, createPosterFrame, figureSpace, findBody, fitPosterFrame, type FigureSpace } from './cel';
-import { NOISE_GLSL } from './glsl';
+import { SWEEP_GLSL, WIND_GLSL } from './glsl';
 import { SweepMotes } from './Motes';
 import { SCREEN_ANIM, createSystemScreen } from './systemScreen';
 import { ErrorBoundary } from '../ErrorBoundary';
@@ -32,58 +32,6 @@ const C = HERO.character;
 const A = C.arise;
 const S = C.system;
 const W = C.wind;
-
-/**
- * The wind: each vertex sways by COLOR_0's alpha (baked by the Blender scripts: the hem of his coat
- * and his hair). Sideways in the breeze; a gust, from the dragon behind him or the power he gathers,
- * lifts the coat toward the viewer and flutters it. In metres, from between his feet.
- */
-const WIND_GLSL = /* glsl */ `
-uniform mat4 uToRoot;
-uniform mat3 uToMesh;
-uniform float uTime;
-uniform float uBreeze;
-uniform float uGust;
-vec3 windDisplace(vec3 p, float w) {
-  if (w < 0.002) return p;
-  vec3 r = (uToRoot * vec4(p, 1.0)).xyz;
-  float phase = r.y * 2.4 + r.x * 1.6;
-  float sway = sin(uTime * 1.9 + phase) * 0.6 + sin(uTime * 3.1 + phase * 1.7 + 1.0) * 0.4;
-  float flutter = sin(uTime * 6.3 + phase * 3.0) * 0.5 + 0.5;
-  vec3 d = vec3(sway * (uBreeze + uGust * 0.4), 0.0, uBreeze * 0.3 * (flutter - 0.5) + uGust * (0.6 + 0.4 * flutter));
-  return p + uToMesh * (d * w * w);
-}`;
-
-/**
- * The sweep of shadow that changes him from one pose to the next. Over its band the body he leaves
- * (uKeep > 0) dissolves away, bottom to top, as the next dissolves in beneath it, a little ahead
- * (uMargin) so no pixel is left with neither: each pixel takes one body or the other by a dither
- * that is the same for both. A band of shadow lies around the sweep, with a line of light at its
- * middle. Far below him, it does nothing. A body already left (uKeep 0) is not drawn at all.
- */
-const SWEEP_GLSL = /* glsl */ `
-${NOISE_GLSL}
-uniform float uSweep;
-uniform float uKeep;
-uniform float uBand;
-uniform float uMargin;
-uniform float uRagged;
-uniform vec3 uEdge;
-varying vec3 vRoot;
-float dither(vec2 p) { return fract(52.9829189 * fract(0.06711056 * p.x + 0.00583715 * p.y)); }
-float sweepHeight() {
-  return vRoot.y - uSweep - (vnoise(vec2(vRoot.x, vRoot.z) * 9.0 + vRoot.y * 2.0) - 0.5) * uRagged;
-}
-bool sweepKeeps(float y) {
-  if (uKeep == 0.0) return false;
-  float hb = uBand * 0.5;
-  float d = dither(gl_FragCoord.xy);
-  return uKeep > 0.0 ? smoothstep(-hb, hb, y) > d : smoothstep(-hb, hb, y - uMargin) <= d;
-}
-vec3 sweepShade(vec3 col, float y) {
-  col *= 1.0 - 0.9 * (1.0 - smoothstep(0.0, uBand * 0.5, abs(y)));
-  return col + uEdge * (1.0 - smoothstep(0.0, 0.05, abs(y)));
-}`;
 
 const VERT = /* glsl */ `
 #include <common>
@@ -260,6 +208,7 @@ function dress(body: THREE.Mesh, materials: FigureMaterials, space: FigureSpace)
   body.material = materials.body;
   body.frustumCulled = false; // its bounds are the rest pose's, and the wind moves it
   body.renderOrder = 2;
+  body.userData.actor = 'jinwoo'; // for the clicks on him (DragonScene's hitTest)
   let ink: THREE.Mesh | null = null;
   if (C.outline > 0 && body.parent) {
     const skinned = body as THREE.SkinnedMesh;
@@ -279,6 +228,7 @@ function dress(body: THREE.Mesh, materials: FigureMaterials, space: FigureSpace)
   }
   return () => {
     body.material = loaded;
+    delete body.userData.actor;
     ink?.removeFromParent();
   };
 }
