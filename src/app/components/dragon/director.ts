@@ -67,6 +67,36 @@ export interface Director {
   fly: number;
   /** Pointer in normalised device coordinates (-1..1), tracked on window. */
   pointer: THREE.Vector2;
+  /**
+   * The shadow army (army/ShadowArmy.tsx): called (clicked: its circles hold from then on), and the
+   * scene time its summon started (the shout, the word ARISE 1 s later), or null before that.
+   */
+  armyCalled: boolean;
+  armyAt: number | null;
+  /** The summon under the pointer or focused (its slot, 0 = none), and the one whose window is open. */
+  armyFocus: number;
+  armySelected: number;
+  /**
+   * Phones: the army is a carousel behind him (army/carousel.ts). The summon in front (its index in
+   * the army), how far a finger has dragged the row from it (CSS px, + to the right), and where the
+   * row is now (an index, between summons while it moves; NaN until it is first placed).
+   */
+  carouselIndex: number;
+  carouselDrag: number;
+  carouselPos: number;
+  /** Igris's place in that row (ShadowArmy sets it, Igris.tsx stands him there), while there is one. */
+  igrisCarousel: { on: boolean; matrix: THREE.Matrix4 };
+  /**
+   * Igris as Igris.tsx last placed him: his ground frame (metres from between his feet to the world),
+   * his feet across the character's plane (metres), how far he has stood up (0 kneeling, 1 standing),
+   * and whether he is drawn.
+   */
+  igrisFrame: THREE.Matrix4;
+  igrisPlaneX: number;
+  igrisStand: number;
+  igrisShown: boolean;
+  /** The live actors are hidden while the summon video plays them. */
+  actorsHidden: boolean;
 }
 
 export function createDirector(): Director {
@@ -104,10 +134,25 @@ export function createDirector(): Director {
     flyTarget: 0,
     fly: 0,
     pointer: new THREE.Vector2(),
+    armyCalled: false,
+    armyAt: null,
+    armyFocus: 0,
+    armySelected: 0,
+    carouselIndex: 0,
+    carouselDrag: 0,
+    carouselPos: NaN,
+    igrisCarousel: { on: false, matrix: new THREE.Matrix4() },
+    igrisFrame: new THREE.Matrix4(),
+    igrisPlaneX: NaN,
+    igrisStand: 0,
+    igrisShown: false,
+    actorsHidden: false,
   };
 }
 
 export const KAMISH_RED = new THREE.Color('#ff3b1f');
 export const EMBER_RED = new THREE.Color('#ff5a26');
 export const SHADOW_BLUE = new THREE.Color('#3BA4FF');
+/** The characters' edge light before the summon: the cold sky behind them. */
+export const SKY_CYAN = new THREE.Color('#3fa8ff');
 export const SHADOW_VIOLET = new THREE.Color('#7b5cff');

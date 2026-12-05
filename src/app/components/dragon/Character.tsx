@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import characterImage from '@/assets/jinwoo-poster.webp';
 import { HERO } from './hero';
 import { EyeFlame, type EyeMix } from './EyeFlame';
-import { KAMISH_RED, SHADOW_BLUE, SHADOW_VIOLET, type Director } from './director';
+import { SKY_CYAN, SHADOW_BLUE, SHADOW_VIOLET, type Director } from './director';
 import type { Stage } from './layout';
 import type { StageRef } from './Ground';
 import { ARISE_POSE, SYSTEM_POSE, arisePose, smoothstep, systemPose } from './choreography';
@@ -22,13 +22,16 @@ import { ErrorBoundary } from '../ErrorBoundary';
  * and `arise` is also understood, and plays them. After replacing a model, bump its `?v=` here (and
  * in index.html, which preloads the standing one).
  */
-export const CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}models/jinwoo.glb?v=10`;
+export const CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}models/jinwoo.glb?v=11`;
 /** Him in the ARISE pose (scripts/blender/pose.py): fetched once he is drawn, shown at the summon. */
 export const ARISE_MODEL_URL = `${import.meta.env.BASE_URL}models/jinwoo-arise.glb?v=1`;
 /** Him holding his phone out, the System's status on it (pose.py `system`): fetched at the summon, shown when he is clicked after it. */
 export const SYSTEM_MODEL_URL = `${import.meta.env.BASE_URL}models/jinwoo-system.glb?v=1`;
 
 const C = HERO.character;
+const INK = new THREE.Color(C.outlineColor);
+const CHARGED_INK = new THREE.Color(...HERO.charge.outline);
+const inkColor = new THREE.Color();
 const A = C.arise;
 const S = C.system;
 const W = C.wind;
@@ -64,7 +67,7 @@ void main() {
   gl_Position = projectionMatrix * mv;
 }`;
 
-/** Cel shading in his own colours (the texture, times the inked creases; see CEL_GLSL), with the edge light red from the storm behind him, blue once the shadow is summoned. */
+/** Cel shading in his own colours (the texture, times the inked creases; see CEL_GLSL), with the edge light cyan from the night sky behind him, deeper blue once the shadow is summoned. */
 const FRAG = /* glsl */ `
 ${CEL_GLSL}
 ${SWEEP_GLSL}
@@ -177,7 +180,7 @@ function figureMaterials(common: CommonUniforms, keep: Keep): FigureMaterials {
       vertexShader: VERT,
       fragmentShader: FRAG,
       vertexColors: true,
-      uniforms: { ...celUniforms(C, KAMISH_RED), ...common, ...own },
+      uniforms: { ...celUniforms(C, SKY_CYAN), ...common, ...own },
       fog: false,
     }),
     ink: new THREE.ShaderMaterial({
@@ -525,10 +528,14 @@ export function Character({
     common.uBreeze.value = reducedMotion ? 0 : W.breeze;
     common.uGust.value = reducedMotion ? 0 : W.gust * Math.min(1.5, director.gust + 0.5 * director.charge + 0.8 * flare);
 
+    // Charged, his ink line turns into a thin electric-blue edge (gone again as ARISE takes over).
+    const charged = reducedMotion ? 0 : director.charge * (1 - flare);
+    inkColor.copy(INK).lerp(CHARGED_INK, charged);
     for (const m of [materials, ariseMaterials, systemMaterials]) {
       m.body.uniforms.uFlash.value = director.flash;
-      (m.body.uniforms.uRimColor.value as THREE.Color).copy(KAMISH_RED).lerp(SHADOW_BLUE, director.shadow);
-      m.ink.uniforms.uThickness.value = C.outline * (F.top - F.bottom) * scale;
+      (m.body.uniforms.uRimColor.value as THREE.Color).copy(SKY_CYAN).lerp(SHADOW_BLUE, director.shadow);
+      m.ink.uniforms.uThickness.value = C.outline * (F.top - F.bottom) * scale * (1 + HERO.charge.outlineGrow * charged);
+      (m.ink.uniforms.uColor.value as THREE.Color).copy(inkColor);
     }
 
     if (!notified.current) {

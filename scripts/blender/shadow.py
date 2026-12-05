@@ -9,16 +9,16 @@ between his soles at the origin facing -Y, scale. Then, from the full-resolution
     bloom, as the cards' painted soldiers are;
   - his portrait for the System's window, square and transparent.
 
-And, reduced to `faces` triangles with only the base colour texture (1024² WebP), the model for the
-live scene, to be packed with scripts/models/pack-glb.mjs. Its COLOR_0 alpha is 0 (no wind) until
-his wind's weights are written.
+And, reduced to `faces` triangles with only the base colour texture (1024² WebP), the model the
+card shows live (src/app/components/army/SoldierModel.tsx), to be packed with
+scripts/models/pack-glb.mjs: COLOR_0 is the inked creases, and its alpha where his edges are lit.
 
-  blender -b --factory-startup --python scripts/blender/shadow.py -- NAME path/to/generation.glb OUT_DIR [review]
+  blender -b --factory-startup --python scripts/blender/shadow.py -- NAME path/to/generation.glb OUT_DIR [review|model]
 
 NAME is a key of SHADOWS. Writes OUT_DIR/NAME-card.png (and the two renders it is bloomed from),
 OUT_DIR/NAME-portrait.png and OUT_DIR/NAME.glb; `review` adds four views in the
-website's look to OUT_DIR/review/. Coordinates in SHADOWS are the source model's own: about 1.9
-tall, centred on the origin, z up, facing -y.
+website's look to OUT_DIR/review/, and `model` writes NAME.glb alone. Coordinates in SHADOWS are
+the source model's own: about 1.9 tall, centred on the origin, z up, facing -y.
 """
 import bpy, math, os, sys
 import numpy as np
@@ -32,7 +32,7 @@ SHADOWS = {
     # Four wings, a crest on his helm, a tattered skirt: the commander of the "Frontend Engineering"
     # card (src/data/shadowArmy.ts, soldier 1), whose painting the generation was made from.
     'sovereign': {
-        'faces': 120000,
+        'faces': 50000,               # the card shows him about 300 px tall
         'ink': 0.45,
         'scale': 1.2,                  # metres per source unit: as tall as Igris
         'card': {
@@ -55,7 +55,7 @@ SHADOWS = {
     # Hooded and masked, a collar of skulls, veins of fire down his robe, and the robe trailing into
     # tendrils of shadow: the "Performance & Scalability" card (soldier 5). He has no feet: he floats.
     'archmage': {
-        'faces': 120000,
+        'faces': 50000,
         'ink': 0.45,
         'scale': 1.2,
         'ground': 'hem',               # no soles: the point under the middle of his robe's hem
@@ -75,26 +75,50 @@ SHADOWS = {
         },
         'portrait': {'look': (0.0, 0.72), 'distance': 1.7},   # his mask
     },
-    # The ant king: a hard navy carapace, long antennae, four pale dragonfly wings. The sixth card,
-    # "AI Engineering". His blue is cooler than the others' violet: his lines are drawn in cyan.
-    'beru': {
-        'faces': 120000,
+    # The Frostfire Warlord: horned, in navy plate lined with blue, a great shield bearing a pale
+    # sigil of frost on his right arm and a mace in his left: the "System Architecture" card
+    # (soldier 4), whose painting the generation was made from. His frost is pale already: lifted, it
+    # goes white, so only his blue lines glow.
+    'warlord': {
+        'faces': 50000,
+        'ink': 0.45,
+        'scale': 1.2,
+        'card': {
+            'yaw': 0.0,
+            'body': 0.36,
+            'shade': (0.04, 0.05, 0.14),
+            'lift': ((0.05, 0.2), 0.28),
+            'bright': None,
+            'edge': (0.55, 0.85, 1.0),
+            'edge_strength': 1.2,
+            'bloom': (0.6, 0.45),
+            'rim': (0.35, 0.6, 1.0),
+            'rim_at': (0.86, 0.95),
+            'rim_strength': 0.9,
+        },
+        'portrait': {'look': (-0.03, 0.62), 'distance': 1.8},   # his helm, between the horns
+    },
+    # The Frostfang Colossus: a great bear standing upright, black fur veined with blue, ice
+    # crystals over his forearms and fists, and a pale crest of frost-flame over his head and
+    # shoulders. The sixth card, "AI Engineering". Cooler than the others' violet: his lines are cyan.
+    'colossus': {
+        'faces': 50000,
         'ink': 0.45,
         'scale': 1.2,
         'card': {
             'yaw': 0.0,
             'body': 0.44,
             'shade': (0.04, 0.05, 0.14),
-            'lift': ((0.12, 0.3), 0.4),    # his wings: luminous, not white
-            'bright': None,                # nothing on him brighter than his wings
+            'lift': ((0.02, 0.1), 0.35),   # the blue veins in his fur, and his crystals
+            'bright': None,                # his crest and scar are pale already: lifted, they go white
             'edge': (0.55, 0.85, 1.0),
-            'edge_strength': 1.9,
-            'bloom': (0.9, 0.7),
+            'edge_strength': 1.2,
+            'bloom': (0.6, 0.45),
             'rim': (0.35, 0.6, 1.0),
             'rim_at': (0.86, 0.95),
             'rim_strength': 0.9,
         },
-        'portrait': {'look': (0.0, 0.62), 'distance': 1.6},   # his eyes
+        'portrait': {'look': (0.1, 0.65), 'distance': 1.7},   # his head
     },
 }
 
@@ -396,16 +420,12 @@ def portrait(ob, spec, scale, moved, step, bloom_strength, path):
 
 
 def web_model(ob, material, image, faces, path):
-    """Back to the base colour material, no outline, no wind; reduced; the texture to 1024²."""
-    ob.modifiers.remove(ob.modifiers['ink'])
+    """Back to the base colour material, no outline; reduced; the texture to 1024². COLOR_0 keeps
+    the inked creases and, in its alpha, the lit edges (ridges()), for the card's shader."""
+    if 'ink' in ob.modifiers:
+        ob.modifiers.remove(ob.modifiers['ink'])
     ob.data.materials.clear()
     ob.data.materials.append(material)
-    col = ob.data.color_attributes['Col']
-    rgba = np.empty(len(ob.data.vertices) * 4)
-    col.data.foreach_get('color', rgba)
-    rgba = rgba.reshape(-1, 4)
-    rgba[:, 3] = 0.0
-    col.data.foreach_set('color', rgba.ravel())
     W.reduce(ob, faces)
     if image.size[0] > 1024:
         image.scale(1024, 1024)
@@ -433,11 +453,13 @@ def main():
     W.ink(ob, spec['ink'])
     moved = stand(ob, spec['scale'], spec.get('ground', 'soles'))
     ridges(ob)
-    step = shadow_look(ob, image, spec['card'])
-    card(ob, spec['card'], step, out, name)
-    portrait(ob, spec['portrait'], spec['scale'], moved, step, spec['card']['bloom'],
-             os.path.join(out, name + '-portrait.png'))
-    if len(args) > 3 and args[3] == 'review':
+    mode = args[3] if len(args) > 3 else ''
+    if mode != 'model':
+        step = shadow_look(ob, image, spec['card'])
+        card(ob, spec['card'], step, out, name)
+        portrait(ob, spec['portrait'], spec['scale'], moved, step, spec['card']['bloom'],
+                 os.path.join(out, name + '-portrait.png'))
+    if mode == 'review':
         W.review(ob, os.path.join(out, 'review'))
     web_model(ob, material, image, spec['faces'], os.path.join(out, name + '.glb'))
     # Blender can take minutes to free a mesh this size on the way out: nothing is left to save.
@@ -445,4 +467,5 @@ def main():
     os._exit(0)
 
 
-main()
+if __name__ == '__main__':   # prepare_figure.py imports the steps above
+    main()

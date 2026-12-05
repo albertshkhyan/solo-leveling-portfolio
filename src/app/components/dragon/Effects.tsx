@@ -82,7 +82,7 @@ export function Atmosphere({ director, reducedMotion }: { director: Director; re
       <directionalLight ref={key} position={LIGHTS.keyPosition} intensity={LIGHTS.keyIntensity} color={LIGHTS.key} />
       <directionalLight ref={rimA} position={LIGHTS.rimAPosition} intensity={LIGHTS.rimAIntensity} />
       <directionalLight ref={rimB} position={LIGHTS.rimBPosition} intensity={LIGHTS.rimBIntensity} />
-      <directionalLight ref={lightning} position={[-10, 40, -40]} intensity={0} color="#ff8a78" />
+      <directionalLight ref={lightning} position={[-10, 40, -40]} intensity={0} color="#a894ff" />
     </>
   );
 }

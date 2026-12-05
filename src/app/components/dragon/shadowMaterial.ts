@@ -30,6 +30,13 @@ export interface DragonUniforms {
   /** 0..1 blend toward the haze colour: lower contrast, reads as further away. */
   uHaze: { value: number };
   uHazeColor: { value: THREE.Color };
+  /** 0..1 how much of the haze the edge glow and the light through the wings take as well (less
+   *  while lightning strikes, so the edges still flare then). */
+  uRimHaze: { value: number };
+  /** Brightness multiplier for the edge glow and the light through the wings: the body's dim while
+   *  it stands back, lifted toward 1 as lightning strikes. Without it they are added at full
+   *  strength over a dimmed body, and the wings glow apart from the torso. */
+  uAddDim: { value: number };
   /** Multiplier on the emissive eyes (blink, smoulder). */
   uEyeGlow: { value: number };
   /** Extra rim on edges facing the back light. */
@@ -60,6 +67,8 @@ export function createDragonUniforms(): DragonUniforms {
     uDim: { value: 1 },
     uHaze: { value: 0 },
     uHazeColor: { value: new THREE.Color() },
+    uRimHaze: { value: 0 },
+    uAddDim: { value: 1 },
     uEyeGlow: { value: 1 },
     uBackRim: { value: 0 },
     uToon: { value: 0 },
@@ -111,6 +120,8 @@ uniform float uHaze;
 uniform float uEyeGlow;
 uniform float uBackRim;
 uniform vec3 uHazeColor;
+uniform float uRimHaze;
+uniform float uAddDim;
 uniform float uToon;
 uniform float uToonRange;
 uniform vec3 uToonTones;
@@ -209,8 +220,13 @@ export function patchDragonMaterial(
         }
         float lit = dot(outgoingLight, vec3(0.299, 0.587, 0.114));
         outgoingLight = mix(outgoingLight, vec3(lit), uDesaturate) * uDim;
-        outgoingLight *= mix(0.3, 1.0, smoothstep(uGroundY, uGroundY + uGroundFade, vWorldY));
+        // Toward the ground it sinks into the haze (not into black, which the haze would then lift
+        // to a flat wash).
+        outgoingLight = mix(uHazeColor, outgoingLight, mix(0.25, 1.0, smoothstep(uGroundY, uGroundY + uGroundFade, vWorldY)));
         outgoingLight = mix(outgoingLight, uHazeColor, uHaze);
+        // What is added below (edge glow, light through the wings) is hazed too, or a hazed body
+        // keeps fully bright edges and reads as a see-through outline.
+        float clear = (1.0 - uRimHaze) * uAddDim;
 
         vec3 viewDir = normalize(vViewPosition);
         float facing = 1.0 - clamp(abs(dot(normal, viewDir)), 0.0, 1.0);
@@ -221,18 +237,22 @@ export function patchDragonMaterial(
         // Thin webbing: a soft rim (it's mostly edge-on) instead of a hard glowing outline.
         // Edges turned toward the sun behind burn hotter than the rest of the outline.
         float behind = pow(clamp(dot(viewDir, -uBackLightDir), 0.0, 1.0), 1.6);
-        outgoingLight += rim * fresnel * uRimStrength * mix(1.0, 0.45, vMembrane) * (1.0 + uBackRim * behind);
+        outgoingLight += rim * fresnel * uRimStrength * mix(1.0, 0.45, vMembrane) * (1.0 + uBackRim * behind) * clear;
 
         // Translucency: light behind the membrane scatters through it toward the camera,
         // tinted by the skin (veins read darker). Strongest when the light is straight behind.
         float wrap = 0.35 + 0.65 * facing;
+        // Only where the light really is behind this side of the membrane (the side facing the
+        // viewer faces away from the light): otherwise, far off, where the view direction hardly
+        // changes, every part of the wing glows alike, a flat sheet apart from the body.
+        float through = clamp(-dot(normal, uBackLightDir), 0.0, 1.0);
         vec3 scatter = mix(diffuseColor.rgb * uBackLightColor * 1.8, uShadowRimColor * 0.35, shadowLocal);
-        outgoingLight += scatter * behind * wrap * vMembrane * uReveal;
+        outgoingLight += scatter * behind * wrap * through * vMembrane * uReveal * clear;
       }
       #include <opaque_fragment>`
     );
   };
-  material.customProgramCacheKey = () => `dragon-shadow-v9-${fixedSweep ?? 'sweep'}`;
+  material.customProgramCacheKey = () => `dragon-shadow-v11-${fixedSweep ?? 'sweep'}`;
   material.needsUpdate = true;
 }
 

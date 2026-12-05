@@ -27,8 +27,15 @@ blender -b --factory-startup --python scripts/blender/wings.py -- OUT_DIR OUT_DI
 
 # 3. Web optimisation (56 MB → ~2.7 MB)
 npx @gltf-transform/cli optimize OUT_DIR/dragon-wings.glb public/models/red-dragon.glb \
-  --compress meshopt --texture-compress webp --texture-size 2048 --simplify false --join false --flatten false
+  --compress meshopt --texture-compress webp --texture-size 1024 --simplify false --join false --flatten false
+
+# 4. Check it has what the page needs (clips, bones) and is in budget
+node scripts/models/validate-figure.mjs public/models/red-dragon.glb --kind dragon
 ```
+
+The dragon stands far back on the page, so 1024 px textures are enough (2048 shipped 3.2 MB, 1024
+ships 2.1 MB). The shipped file was halved from the 2048 build by re-encoding its four WebP images
+(normal map at quality 90, the others at 85), with the geometry and clips left untouched.
 
 Import note: the rig must be imported with `guess_original_bind_pose=False`, otherwise Blender
 mis-guesses the bind pose of this FBX-converted rig and the mesh shatters.
@@ -46,21 +53,29 @@ The jaw is a pure local-X hinge with the same axis in Blender and in the GLB. If
 rerun the script and copy the closed angle into `ROAR.closedJawDeg`: add the jaw's bind angle
 (−56.1° here) to the Blender pose angle.
 
-## Guardian pose (reared up)
+## Landed pose (prowl, on all fours)
 
-`guard_pose.py` adds a reared-up pose for the landed dragon: hind feet kept on their marks (the
-knees and ankles are solved to reach them), tail back on the ground, forelegs bent in front of the
-chest, head brought back to its stance angle, wings raised and half folded, everything mirrored.
-It writes two clips, `guard` (the held pose) and `guard_idle` (an 80-frame breathing loop), and
-keeps the clips already in the file. Run it between steps 2 and 3:
+`guard_pose.py` writes the landed dragon's held pose, the `guard` clip, which `Dragon.tsx` holds
+once the landing ends (the landing already levels out nose-up, so the forefeet come down by
+themselves). `STANCE = "prowl"` is a quadruped stance: body near level (`PROWL_PITCH_DEG`), hips
+crouched (`PROWL_CROUCH`) and chest lowered (`PROWL_CHEST_DROP`), all four feet planted (the
+`hand.*` and `foot.*` bones are root-level IK targets; the legs are solved to them), forelegs under
+the shoulders, neck reaching forward with the head a little up (`PROWL_NECK_*`, `PROWL_HEAD_UP_DEG`),
+wings folded up along the back (`WING_ELEVATION_DEG`), and the tail straightened back so its tip
+sits at `PROWL_TAIL_TIP` of the hips' height. `STANCE = "guard"` keeps the old reared-up pose. The
+idle breathing is procedural (`breathPose` in `Dragon.tsx`), so it needs no clip.
 
 ```bash
-blender -b --factory-startup --python scripts/blender/guard_pose.py -- OUT_DIR/dragon-wings.glb OUT_DIR/dragon-guard.glb OUT_DIR/guard-preview
+blender -b --factory-startup --python scripts/blender/guard_pose.py -- OUT_DIR/dragon-wings.glb OUT_DIR/dragon-prowl.glb OUT_DIR/guard-preview
+# Put just the new clip into the shipped model, without re-encoding its textures:
+node scripts/models/graft-clips.mjs public/models/red-dragon.glb OUT_DIR/dragon-prowl.glb public/models/red-dragon.glb guard --drop guard_idle
 ```
 
-The last argument is optional: front, side and three-quarter renders for judging the pose, and the
-log reports the height gained and whether anything dips below the ground. Pass `-` as the output
-to pose and preview without exporting. All angles are in SETTINGS at the top of the script.
+The preview folder is optional: front, side and three-quarter renders, and the log reports what
+dips below the ground (a wing fingertip a couple of centimetres under is fine). `graft-clips.mjs`
+matches the animated nodes by name and replaces a clip of the same name. Bump `?v=` in
+`DRAGON_MODEL_URL` (`Dragon.tsx`) and the preload in `index.html`, and re-render the summon video
+(the dragon lands in it in the same pose).
 
 # Sung Jinwoo (hero character)
 
@@ -92,6 +107,28 @@ weights (`wind-*.png`: white where the wind moves him; the feet and the face mus
   in metres from between his feet (`EYES` in the script says where the eyes are on the source model).
 - Bump `?v=` in `index.html` (preload) and in `CHARACTER_MODEL_URL`
   (`src/app/components/dragon/Character.tsx`).
+
+## Standing on both feet (`stand_pose.py`)
+
+The sculpt stands mid-step (one heel raised, the other foot lifted behind). `stand_pose.py` stands
+him on both feet before shipping: it rigs the legs temporarily (the same bone heat as
+`summon_scene.build_character`, with each shoe held rigid on its foot), lowers the hips by
+`PELVIS_DROP` so the knees stay a little bent, sets the feet `FEET_APART` with the left `LEFT_BACK`,
+solves each leg (two-bone IK; the shin may lengthen up to `MAX_STRETCH` where the sculpt's leg is
+short), turns each shoe toes-forward and pitches it so heel and toe touch the floor, then bakes the
+pose into the mesh and exports, as `wanderer.py` does:
+
+```bash
+blender -b --factory-startup --python scripts/blender/stand_pose.py -- path/to/jinwoo-sculpt.glb OUT_DIR review
+node scripts/models/pack-glb.mjs OUT_DIR/jinwoo.glb public/models/jinwoo.glb
+cwebp -q 82 -alpha_q 100 -exact OUT_DIR/jinwoo-poster.png -o src/assets/jinwoo-poster.webp
+```
+
+The input is the unposed sculpt (the output of `wanderer.py`). `review` renders the legs before and
+after to `OUT_DIR/review/`; the log reports each foot's heel and toe height (`STAND_DEBUG=1` traces
+the solve). Then copy `FRAME` into `HERO.character.frame`, lower `HERO.eyes` by the `DROP` it prints,
+and in `summon_scene.py` set `BODY_DROP` to `DROP` and the `thigh_*`/`shin_*` entries of `BONES` to
+its `LEGS` line, so the summon video rigs the standing model. Bump `?v=` as above.
 
 The poster keeps the old artwork's proportions (`POSTER_ASPECT`) because the page's layout is
 built around that box, and leaves `HEADROOM` above his head for the navigation bar. The look of
@@ -215,6 +252,23 @@ the page keeps him kneeling once the video has played, and where he rises when t
 the summon instead (the timings are the same frames, `IGRIS_RISE` in `choreography.ts`). Bump `?v=`
 in `SUMMON_VIDEO` (`src/app/components/summonVideo.ts`) after a new render.
 
+### The dragon's place
+
+The video does not draw the dragon (`VIDEO_DRAGON = False` in `summon.py`): the page keeps its live
+dragon on screen while the video plays, so there is only ever one dragon. The rig is still built
+and posed in the scene, for the line below and for where the lightning strikes.
+
+The dragon stands far back in the middle of the frame (`DRAGON_LOC`, `DRAGON_SCALE`,
+`DRAGON_YAW_DEG` in `summon_scene.py`), and the page places the live dragon from the video's, so
+the two are one. `build` (and `render`) print a `DRAGON {...}` line: copy it into
+`HERO.layout.place` (`src/app/components/dragon/hero.ts`). The page lays the video flat over the
+character image's box, so it fits the live dragon to the same two points on screen: the ground
+under its chest (`x`, `y`) and its head bone (`headY`), at the video's depth (`depth`, for the
+fog). The page's horizon sits lower than this camera's, so the dragon's feet are 0.8 m under this
+scene's ground (which only previews show): there they meet the page's. `build` reports how far left
+the dragon reaches but does not fail on it: the video is drawn under the text column, as the live
+dragon is, so its wings may pass behind the text.
+
 ## More shadows: the army's cards
 
 `shadow.py` builds the rest of the shadow army from further Meshy AI generations (see
@@ -232,15 +286,29 @@ creases, stand between the soles, scale), then renders from the full-resolution 
   a mask or a collar of skulls, keeps its detail rather than burning to white), so the light also
   spills past his outline as a soft halo in the picture's alpha.
 - **His portrait** for the System's window, square, bloomed the same way.
-- **The model for the live scene**: reduced to `faces`, base colour only (1024² WebP), no wind yet.
-  It is not on the page until the shadows stand there live.
+- **The model his card shows live**: reduced to `faces` (50k: the card shows him about 300 px tall),
+  base colour only (1024² WebP), the inked creases in COLOR_0 and the lit edges in its alpha.
+  `model` as the last argument writes this alone, skipping the two renders.
 
 ```bash
-blender -b --factory-startup --python scripts/blender/shadow.py -- NAME path/to/generation.glb OUT_DIR [review]
+blender -b --factory-startup --python scripts/blender/shadow.py -- NAME path/to/generation.glb OUT_DIR [review|model]
 cwebp -q 82 -alpha_q 100 -exact OUT_DIR/NAME-card.png -o src/assets/soldier-N.webp
 cwebp -q 82 -alpha_q 100 -exact OUT_DIR/NAME-portrait.png -o OUT_DIR/NAME-portrait.webp
-node scripts/models/pack-glb.mjs OUT_DIR/NAME.glb OUT_DIR/NAME-packed.glb
+node scripts/models/pack-glb.mjs OUT_DIR/NAME.glb public/models/army/NAME.glb
 ```
+
+On the page (`src/app/components/army/SoldierModel.tsx`), a card whose soldier has a `model` rises
+with his picture as every card does; his model loads meanwhile and, once he stands, fades in over
+the picture. It is drawn in the picture's look, its values copied from `SHADOWS[NAME]['card']`
+(the cel step and light of the site's `cel.ts`), and framed as the picture is: the same lens, his
+soles on the pool, his whole height in the box. The picture's bloom has no live counterpart, so
+what glows is brighter by `CARD.glow` and a CSS halo in his rim's colour surrounds him. While his
+card is on screen he turns slowly from side to side by himself (`CARD.sway`), so he reads as a
+figure rather than a picture; he turns toward the pointer over his card instead, and a little with
+the page as it scrolls; with reduced motion he stands still. Each card has its own canvas, drawn
+only on demand: frames while his card is on screen (at most `CARD.touchFps` a second on a touch
+screen), none once it is off. Without WebGL, or where the browser asks to
+spare data, the card keeps its picture; a model that fails to load leaves the picture too.
 
 `OUT_DIR/NAME-card-raw.png` and `NAME-card-glow.png` are the two renders the card is bloomed from,
 for judging the look. Where he stands: the log names each foot it found, and the point between the
@@ -250,14 +318,117 @@ across, and of his robe's lower part front to back, at his lowest.
 
 | Shadow | Generation | Card | State |
 |---|---|---|---|
-| `sovereign` | "Voidwing Sovereign" (1.65M triangles, 61 MB) | 1, Frontend Engineering | card and portrait done; one heel stands 4 cm higher |
-| `archmage` | "Voidborne Archmage" (1.37M triangles, 50 MB) | 5, Performance & Scalability | card and portrait done; floats |
-| `beru` | "Abyssal Frost Monarch" (1.13M triangles, 43 MB) | 6, AI Engineering | card and portrait done; the card is a draft (development builds only) until its content is written |
+| `sovereign` | "Voidwing Sovereign" (1.65M triangles, 61 MB) | 1, Frontend Engineering | picture, portrait and live model (0.74 MB); one heel stands 4 cm higher |
+| `warlord` | "Frostfire Warlord" (1.67M triangles, 58 MB) | 4, System Architecture | picture, portrait and live model (0.73 MB); his shield and mace make him wider than a card's box at its narrowest, where he fills about 78% of its height |
+| `archmage` | "Voidborne Archmage" (1.37M triangles, 50 MB) | 5, Performance & Scalability | picture, portrait and live model (0.69 MB); floats |
+| `colossus` | "Frostfang Colossus" (1.25M triangles, 46 MB) | 6, AI Engineering | picture, portrait and live model (0.71 MB); the card is a draft (development builds only) until its content is written |
 
 To bring one into the live scene: find its regions with `igris_kneel.py`'s `probe`, write its
 `BONES` and poses, and write its wind's weights. On the page, the shadow materials, the aura hull,
 the wisps and the contact shadow (`Igris.tsx`, `ShadowAura.tsx`) are what a second shadow would
 reuse; the scene's hit test (`DragonScene.tsx`) finds any mesh tagged `userData.actor`.
+
+# Preparing a new figure (any compatible GLB)
+
+`scripts/models/prepare-figure.mjs` takes a textured GLB (one figure with a base colour texture and
+no rig: a Meshy AI generation, for example) and prepares it for the hero's figure slots. It runs
+the steps above, imported from their scripts rather than copied (`wanderer.load`/`base_colour`/`ink`/
+`reduce`, `shadow.stand`/`place`, `igris_kneel.vertex_colours`/`export`/`review_views`/`parts_review`,
+`igris.probe_eyes`), then `pack-glb.mjs`, then `validate-figure.mjs`. It works in a work folder and
+**never writes into `public/` or `src/`** (it refuses an `--out` there): you choose a candidate and
+copy it in by hand.
+
+```bash
+# 1. First pass: kneel slot, height matched to the shipped kneel; eyes are estimated
+npm run figure:prepare -- --input ~/Downloads/SOURCE.glb --name NAME --pose kneel \
+  --match-height public/models/igris-kneel.glb
+
+# 2. Read the eyes off OUT/preview/eyes.png (5 cm grid; report.md gives the pixel-to-metre mapping) and rerun
+npm run figure:prepare -- --input ~/Downloads/SOURCE.glb --name NAME --pose kneel \
+  --match-height public/models/igris-kneel.glb --eye-left=0.043,0.885 --eye-right=-0.007,0.873
+
+# 3. If the report says the eyes are not at the shipped model's height, run the command it prints
+#    (scaling is about the origin, so it scales the eye anchors with him), e.g.
+npm run figure:prepare -- --input ~/Downloads/SOURCE.glb --name NAME --pose kneel \
+  --height=1.736 --eye-left=0.050,1.030 --eye-right=-0.008,1.016
+
+# Check a kneel/stand pair, or any GLB, on its own
+npm run figure:validate -- OUT/NAME.glb --pose kneel --pair public/models/igris.glb
+```
+
+Write values that may be negative with `=` (`--eye-right=-0.007,0.873`), or they read as flags.
+`OUT` defaults to `~/solo-leveling-summon/figures/NAME`. It holds:
+
+| File | What |
+|---|---|
+| `NAME.glb` | the candidate: quantised, Meshopt-compressed, WebP base colour (about 1.3 MB at 120k triangles) |
+| `NAME.raw.glb` | Blender's uncompressed export (`--skip-blender` re-packs and re-validates it) |
+| `report.md`, `report.json` | the checks, the numbers, the eye anchors, and the commands to integrate it |
+| `blender-report.json`, `blender.log` | what Blender did: scale, origin, region counts, wind, eyes |
+| `preview/` | `front/back/left/right/threequarter.png` in the site's look; `wind-*.png` (white moves: the armour, face and feet must be black); `PARTS_*.png` (yellow steel, blue cape, red plume); `eyes.png` (the head on a 5 cm grid, the anchors in magenta); `sheet.png` (all of them) |
+
+| Option | Default | What |
+|---|---|---|
+| `--input`, `--name`, `--out` | | source GLB; output name (from the file name); work folder |
+| `--pose stand\|kneel` | `stand` | the slot: sets the origin (`soles` / `torso`), the height range checked and the reference |
+| `--faces N` | 120000 | triangle budget (the shipped Igris has 120k; the army's cards use 50k) |
+| `--scale S` / `--height M` / `--match-height REF` | 1 | metres per source unit, or the height (plume included), or another GLB's height |
+| `--up`, `--forward`, `--yaw` | `+z`, `-y`, 0 | the source's axes after Blender's glTF import (a normal glTF needs neither), and a turn |
+| `--origin` | `auto` | `soles` (between the feet, as `shadow.stand`), `hem` (floating), `torso` (kneeling), `bounds`, or `X,Y` in source units |
+| `--tuck-right=X,K,Z`, `--tuck-left=X,K,Z` | | shorten what trails out to one side near the ground (a cape's tail): everything more than X m out and below Z m is pulled in to K of its reach, no hole cut. The Crimson kneel uses `0.55,0.2,0.3` so the summon video clears the text |
+| `--ink A` | 0.45 | how dark the creases are inked into COLOR_0 |
+| `--wind on\|off`, `--wind-strength K` | on, 1 | the wind's weights in COLOR_0's alpha |
+| `--plume red\|any\|none`, `--plume-above F` | red, 0.6 | the plume: red strands above that share of the body's height |
+| `--cape-top`, `--cape-behind`, `--cape-side` | 0.82, 0.07, 0.17 | the cape: below the shoulders, and that far behind or beside the torso (shares of the body's height) |
+| `--ground-fade A,B` | 0.04,0.3 | no wind below A metres, full above B (cloth on the ground does not slide) |
+| `--eye-left=X,Y`, `--eye-right=X,Y`, `--eye-ahead` | estimate, 0.01 | eye anchors on the front view in metres (x to his left, y up); depth is probed |
+| `--texture PX` | 1024 | base colour size; normal and roughness maps are dropped (the cel shader reads only the base colour) |
+| `--pair OTHER.glb` | | check that this and OTHER can be swapped by the sweep (same texture size and attributes, kneel 45–90% of the stand, same spot, both in the wind) |
+| `--reference REF\|none` | `public/models/igris[-kneel].glb` | compare height, eyes, size and wind with a shipped model |
+| `--no-review`, `--skip-blender`, `--blender PATH` | | skip the renders; only re-pack and validate; the Blender binary |
+
+What the cape and plume finder assumes: one figure facing -Y, the plume a saturated red high up
+(`--plume any` takes everything above `--plume-above`, `none` turns it off), the cape hanging
+behind or out beside the torso below the shoulders, and pale steel (the blade) never in the wind.
+Check `PARTS_*.png` and `wind-*.png` on every new source; the shares on the command line move the
+boundaries. A model already in the kneeling pose is prepared as a still for the kneel slot as it
+is; rigging a standing model into a kneel (as `igris_kneel.py` does for Igris) needs that model's
+own `BONES` and `KNEEL`, and is not automated.
+
+To try a candidate (the report prints these with its own values): back up and copy it to
+`public/models/igris-kneel.glb` (or `igris.glb` for `--pose stand`), set `HERO.igris.kneel.eyes` (or
+`HERO.igris.eyes`) from the report, bump `?v=` in `IGRIS_KNEEL_MODEL_URL` (or `IGRIS_MODEL_URL`) in
+`Igris.tsx`, and for the kneel also `IGRIS_EYES` in `summon.py` and re-render the summon video,
+which shows him kneeling.
+
+# Environment assets (the world round the dragon, and the army section's art)
+
+```sh
+npm run env:prepare -- --src ~/Downloads/enviroment-assets      # [--out DIR] [--only ruins,isles]
+```
+
+`scripts/models/prepare-env.mjs` runs every download listed in its `ENV` table through
+`scripts/blender/prepare_prop.py`, then checks each result against its size budget and writes
+`OUT/report.md` (default `~/solo-leveling-summon/env/`). Like the figure tool, it never writes into
+`public/` or `src/`: the report's last column says where each file goes.
+
+- **mesh** (ruins, ridge, isles): every part kept (unlike a figure, loose pieces are the model),
+  reduced to its triangle budget, lowest point on the ground, centred, largest dimension 1, base
+  colour only at 512–1024 px WebP, then packed by `pack-glb.mjs`. About 150–250 KB each, from 30–50 MB.
+- **sprite** (moon, keep, crystals, citadel, floor): unlit, orthographic, on transparency, as WebP.
+  For what is only ever seen from one side, far away, or flat on a page. The floor is rendered
+  from above and `tile`d: cut inside its chipped rim and mirrored 2 × 2 into a seamless repeat.
+  Its embers are painted into the base colour (the download's emission map is black), so the
+  ground's shader finds them by colour.
+
+On the page, `HERO.env` (`src/app/components/dragon/hero.ts`) places each piece from where the
+dragon lands, in units of its size, and `Environment.tsx` draws them with the dragon's own steps
+(lit, dimmed, sunk into the haze at the ground, blended toward the haze colour), so nothing sits in
+front of the atmosphere the dragon stands in. Everything is behind the dragon: the summon video,
+rendered on a transparent background, plays over them, and needs no new render when they move.
+Loaded where the dragon is (not on phones), once the character is drawn, fading in.
+
+The Castle download is used only as a far, unnamed silhouette (`keep`); keep its source name off the site.
 
 ## Previous character (no longer shipped)
 

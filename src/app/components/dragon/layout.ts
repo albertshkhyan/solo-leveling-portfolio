@@ -94,8 +94,50 @@ export interface StageLayout {
   viewportWidth: number;
 }
 
+/** The plane the character stands in: its origin (the point between his feet), its axes (facing the camera), and world units per metre. */
+export interface PosterFrame {
+  origin: THREE.Vector3;
+  quaternion: THREE.Quaternion;
+  scale: number;
+}
+
+export function createPosterFrame(): PosterFrame {
+  return { origin: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: 1 };
+}
+
+const _center = new THREE.Vector3();
+const _offset = new THREE.Vector3();
+const _camUp = new THREE.Vector3();
+const _look = new THREE.Matrix4();
+
+/**
+ * Fits the poster's window (HERO.character.frame, in the character's own plane) onto the character
+ * image's box on screen, using the unshaken camera: same centre, same height, facing the camera.
+ */
+export function fitPosterFrameTo(character: ScreenRect, camera: THREE.PerspectiveCamera, out: PosterFrame): PosterFrame {
+  const F = HERO.character.frame;
+  const cx = (character.left + character.right) / 2;
+  _center.copy(pointAtViewDistance(camera, cx, (character.top + character.bottom) / 2, CHARACTER_DISTANCE));
+  const top = pointAtViewDistance(camera, cx, character.top, CHARACTER_DISTANCE);
+  const bottom = pointAtViewDistance(camera, cx, character.bottom, CHARACTER_DISTANCE);
+  out.scale = top.distanceTo(bottom) / (F.top - F.bottom);
+  _camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  _look.lookAt(camera.position, _center, _camUp);
+  out.quaternion.setFromRotationMatrix(_look);
+  _offset.set((F.left + F.right) / 2, (F.top + F.bottom) / 2, 0).multiplyScalar(out.scale).applyQuaternion(out.quaternion);
+  out.origin.copy(_center).sub(_offset);
+  return out;
+}
+
+/** A point of the character's plane (metres, x to the screen's right, y up) in the world. */
+export function posterPoint(frame: PosterFrame, x: number, y: number, out = new THREE.Vector3()): THREE.Vector3 {
+  return out.set(x, y, 0).multiplyScalar(frame.scale).applyQuaternion(frame.quaternion).add(frame.origin);
+}
+
 const _corner = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+const _frame = createPosterFrame();
+const _probe = new THREE.Vector3();
 
 /**
  * The guardian placement: the dragon stands on the character's ground, a little behind him, in the
@@ -113,6 +155,7 @@ export function computeStage(cam: THREE.PerspectiveCamera, layout: StageLayout, 
   const cx = (character.left + character.right) / 2;
   const feet = pointAtViewDistance(cam, cx, character.bottom, CHARACTER_DISTANCE);
   const groundY = feet.y;
+  if (P.anchored) return anchoredStage(cam, layout, stand, groundY, mobile);
   const landingZ = feet.z - P.behind;
 
   // Free space on screen (NDC, full width 2): from the text column to part-way behind him.
@@ -166,5 +209,98 @@ export function computeStage(cam: THREE.PerspectiveCamera, layout: StageLayout, 
     standYaw: yaw,
     dragonVisible: !mobile,
     dragonRect: { left: box.minX, right: box.maxX, top: box.maxY, bottom: groundNdc },
+  };
+}
+
+/**
+ * The anchored placement: where the summon video leaves the dragon (HERO.layout.place, printed by
+ * `summon.py build` as DRAGON), so the live dragon and the video's are one. The ground under its
+ * chest is seen through the camera on the character's plane; the live one stands on the ground
+ * along that same line of sight, grown to look the same size there. Then two clamps, which move it
+ * sideways only: its head stays right of the text column (its wings may still pass behind the
+ * text), and clear of the character's head and the trail from his eye.
+ */
+/** A point of the poster's window (metres on his plane, HERO.character.frame) on the character image's box (NDC). */
+function onImage(character: ScreenRect, cam: THREE.PerspectiveCamera, x: number, y: number) {
+  const F = HERO.character.frame;
+  const perY = (character.top - character.bottom) / (F.top - F.bottom);
+  const perX = perY / cam.aspect;
+  return { x: (character.left + character.right) / 2 + (x - (F.left + F.right) / 2) * perX, y: character.bottom + (y - F.bottom) * perY };
+}
+
+function anchoredStage(cam: THREE.PerspectiveCamera, layout: StageLayout, stand: StandMetrics, groundY: number, mobile: boolean): Stage {
+  const L = HERO_LAYOUT;
+  const A = L.place;
+  const K = L.keepClear;
+  const { character, text } = layout;
+  const frame = fitPosterFrameTo(character, cam, _frame);
+  const yaw = THREE.MathUtils.degToRad(A.yawDeg);
+  // The video's ground point (under its chest) and head, seen on his plane: the video is a flat
+  // picture laid over the character image's box, so on screen they sit where `onImage` puts them.
+  // The live dragon stands at the video's depth (`depth` times the plane's distance, along the line
+  // of sight), under that point on screen, sized so its head is as high above its feet as the
+  // video's. Its feet are on the page's ground, which lies a little lower than the video's at that
+  // depth (the cross-fade at the summon covers the difference).
+  const target = onImage(character, cam, A.x, A.y);
+  const height = onImage(character, cam, A.x, A.headY).y - target.y;
+  const depthZ = posterPoint(frame, A.x, A.y).sub(cam.position).multiplyScalar(A.depth).add(cam.position).z;
+  const head = new THREE.Vector3(0, stand.headHeight - stand.chestHeight, stand.headForward).applyAxisAngle(_up, yaw);
+  const pose = (nx: number, scale: number) => {
+    const feet = pointOnDepthPlane(cam, nx, target.y, depthZ).setY(groundY);
+    const landing = feet.clone().setY(groundY + stand.chestHeight * scale);
+    return { feet, landing, scale };
+  };
+  const tall = (nx: number, scale: number) => {
+    const { feet, landing } = pose(nx, scale);
+    return _probe.copy(head).multiplyScalar(scale).add(landing).project(cam).y - _corner.copy(feet).project(cam).y;
+  };
+  const at = (nx: number) => {
+    let scale = 1;
+    for (let i = 0; i < 3; i++) scale *= height / Math.max(1e-6, tall(nx, scale));
+    return pose(nx, scale);
+  };
+  const headNdc = (nx: number) => {
+    const { scale, landing } = at(nx);
+    return _probe.copy(head).multiplyScalar(scale).add(landing).project(cam);
+  };
+  // Screen width per step of the clamps below (NDC).
+  const step = 0.01;
+
+  let nx = target.x;
+  // Clear of the character's head: a box round his eyes, `head` metres out (the eye trail included).
+  const E = HERO.character.eyes;
+  const ex = (E.left[0] + E.right[0]) / 2;
+  const ey = (E.left[1] + E.right[1]) / 2;
+  const box = {
+    left: onImage(character, cam, ex - K.head, ey).x,
+    right: onImage(character, cam, ex + K.head, ey).x,
+    bottom: onImage(character, cam, ex, ey - K.head).y,
+    top: onImage(character, cam, ex, ey + K.head).y,
+  };
+  const inHead = (p: THREE.Vector3) => p.x > box.left && p.x < box.right && p.y > box.bottom && p.y < box.top;
+  for (let i = 0; i < 100 && inHead(headNdc(nx)); i++) nx -= step;
+  // Right of the text column (its head only), which wins over the above.
+  const limit = text && text.right < character.left ? text.right + K.textGap * 2 : -1;
+  for (let i = 0; i < 300 && headNdc(nx).x < limit; i++) nx += step;
+
+  const { landing, feet, scale } = at(nx);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of stand.outline) {
+    _corner.copy(p).applyAxisAngle(_up, yaw).multiplyScalar(scale).add(landing).project(cam);
+    minX = Math.min(minX, _corner.x);
+    maxX = Math.max(maxX, _corner.x);
+    maxY = Math.max(maxY, _corner.y);
+  }
+  const bottom = _corner.copy(feet).project(cam).y;
+  return {
+    character,
+    groundY,
+    landing,
+    dragonScale: scale,
+    standYaw: yaw,
+    dragonVisible: !mobile,
+    dragonRect: { left: minX, right: maxX, top: maxY, bottom },
   };
 }

@@ -10,7 +10,10 @@
     "lint:fix": "eslint . --fix",
     "tsc": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "figure:prepare": "node scripts/models/prepare-figure.mjs",
+    "figure:validate": "node scripts/models/validate-figure.mjs",
+    "env:prepare": "node scripts/models/prepare-env.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^9.117.0",

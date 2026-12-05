@@ -1,7 +1,13 @@
 """
-Guardian pose for the red dragon: reared up on its hind legs, tail on the ground, forelegs bent
-in front of the chest, neck arched forward with the head level, wings raised and half folded.
-Everything is mirrored left/right. Adds two actions to the file:
+Guardian pose for the red dragon. STANCE picks it:
+
+    prowl   (default) a low four-legged predator's stance: body near level and lowered, hind legs
+            bent, forelegs under the shoulders, all four feet on their marks from the source's
+            stance, neck stretched forward with the head a little raised, tail out behind
+    rear    reared up on the hind legs, tail on the ground, forelegs bent in front of the chest
+
+In both the wings are raised and half folded and everything is mirrored left/right. Adds two
+actions to the file:
 
     guard       the held pose (2 identical keys), for the website to capture as a pose
     guard_idle  an 80-frame breathing loop on top of it
@@ -26,10 +32,23 @@ import bpy
 from mathutils import Matrix, Vector
 
 # ---- SETTINGS ---------------------------------------------------------------------------------
+STANCE = "prowl"                    # "prowl" (on all fours) or "rear" (on the hind legs)
 STANCE_ACTIONS = ("stand", "test")  # first one found is the four-legged base pose
 MIRROR_FROM = "L"                   # the side that is posed; the other is its mirror image
 
-# Body. Positive angles pitch "nose up" (the way the chest rises when it rears).
+# Prowl (STANCE = "prowl"). Positive angles pitch "nose up". The feet and paws are root-level IK
+# targets in this rig: they stay on their marks and the legs are solved to reach them.
+PROWL_PITCH_DEG = -4.0   # whole body pitched at the hips: a little nose-down lowers the chest
+PROWL_CROUCH = 0.16      # hips lowered, as a fraction of the hind leg length (bends the knees)
+PROWL_CHEST_DROP = 0.10  # chest lowered further at the spine, as a fraction of the foreleg length
+PROWL_NECK_REACH = 0.82  # head ahead of the chest, as a fraction of the neck's length...
+PROWL_NECK_RISE = 0.42   # ...and above it (a forward, slightly raised neck, no swan curl)
+PROWL_HEAD_UP_DEG = 8.0  # head raised from its stance angle (which looks down)
+PROWL_TAIL_STRAIGHTEN = 0.5  # 0..1: how much of the stance's tail S-curve is taken out
+PROWL_TAIL_TIP = 0.25    # then the tail swings so its tip is this high above the ground, as a
+                         # fraction of the hips' height: streaming out behind, clear of the ground
+
+# Rear (STANCE = "rear"). Positive angles pitch "nose up" (the way the chest rises when it rears).
 REAR_DEG = 48.0          # whole body pitched up at the hips
 CROUCH = 0.10            # hips lowered, as a fraction of the hind leg length (bends the knees)
 TAIL_DEG = -44.0         # tail base, relative to the reared body: lays the tail back on the ground
@@ -46,7 +65,7 @@ NECK_DEG = -22.0         # neck arched forward, spread over the neck bones
 HEAD_DOWN_DEG = -15.0    # head tilt relative to the stance (which already looks down): + lowers, - lifts
 
 # Wings.
-WING_ELEVATION_DEG = 68.0  # upper wing bone angle above horizontal
+WING_ELEVATION_DEG = 86.0  # upper wing bone angle above horizontal (high: the body is low, the folded tips must clear the ground)
 WING_OPEN = 0.36           # tip reach as a fraction of fully spread
 
 # Idle loop.
@@ -211,6 +230,110 @@ def rear_up(arm, up):
         rotate_about(tail[0], X, up * math.radians(TAIL_DEG))
         for pb in tail[1:]:
             rotate_about(pb, X, up * math.radians(TAIL_CURL_DEG))
+
+
+def prowl(arm, up, forward):
+    """Low on all four feet: body lowered and near level, legs bent to keep every foot on its mark."""
+    side = MIRROR_FROM
+    pelvis, chest = bone(arm, r"^pelvis$"), bone(arm, r"^chest$")
+    spine = sorted((pb for pb in arm.pose.bones if re.match(r"^spine\d+$", base_name(pb.name))),
+                   key=lambda pb: -int(base_name(pb.name)[5:]))  # spine4 (at the hips) .. spine1
+    hip, thigh = bone(arm, rf"^Hip\.{side}$"), bone(arm, rf"^thigh\.{side}$")
+    shin, ankle = bone(arm, rf"^lowerLeg\.{side}$"), bone(arm, rf"^ankle\.{side}$")
+    foot = bone(arm, rf"^foot\.{side}$")
+    upper, elbow = bone(arm, rf"^upperArm\.{side}$"), bone(arm, rf"^elbow\.{side}$")
+    fore, hand = bone(arm, rf"^forearm\.{side}$"), bone(arm, rf"^hand\.{side}$")
+    hind = [b for b in (thigh, shin, ankle) if b]
+    front = [b for b in (upper, elbow, fore) if b]
+    hind_len = sum(b.length for b in hind)
+    front_len = sum(b.length for b in front)
+    # Where each leg meets its foot in the stance: the marks the solved legs must keep.
+    hind_mark = tip_of(arm, ankle)
+    front_mark = tip_of(arm, fore)
+    hands = {pb.name: pb.matrix.copy() for pb in arm.pose.bones if re.match(r"^(hand|foot)\.", base_name(pb.name))}
+
+    pitch = up * math.radians(PROWL_PITCH_DEG)
+    rotate_about(pelvis, X, pitch)
+    pelvis.matrix = Matrix.Translation(-UP * PROWL_CROUCH * hind_len) @ pelvis.matrix
+    update()
+    # The chest drops a little more than the hips: a slight bow along the spine, shoulders low.
+    if spine and chest:
+        drop = PROWL_CHEST_DROP * front_len
+        run = (chest.head - spine[0].head).length
+        bend = math.atan2(drop, max(run, 1e-6)) / len(spine)
+        for pb in spine:
+            z0 = chest.head.dot(UP)
+            rotate_about(pb, X, bend)
+            if chest.head.dot(UP) > z0:
+                rotate_about(pb, X, -2 * bend)
+    # Feet and paws are root-level: put them back exactly where they stood.
+    for pb in arm.pose.bones:
+        if pb.name in hands:
+            pb.matrix = hands[pb.name]
+    update()
+    rotate_about(hip or thigh, X, -pitch)
+    miss_hind = reach(arm, hind, hind_mark)
+    miss_front = reach(arm, front, front_mark)
+    log(f"Prowl: pitched {PROWL_PITCH_DEG:+.0f}°, hips down {PROWL_CROUCH * hind_len:.3f}, "
+        f"chest down {PROWL_CHEST_DROP * front_len:.3f}; hind foot off its mark by {miss_hind:.4f}, "
+        f"forefoot by {miss_front:.4f}")
+
+
+def prowl_neck(arm, up, forward, head_level):
+    """Neck stretched forward and a little up toward a point ahead of the chest; head raised a touch."""
+    neck = sorted((pb for pb in arm.pose.bones if re.match(r"^neck\d+$", base_name(pb.name))),
+                  key=lambda pb: base_name(pb.name))
+    head, chest = bone(arm, r"^head$"), bone(arm, r"^chest$")
+    if not (neck and head and chest):
+        return
+    length = sum(pb.length for pb in neck)
+    start = neck[0].head.copy()
+    target = start + forward * PROWL_NECK_REACH * length + UP * PROWL_NECK_RISE * length
+    # Planar CCD: each neck bone turns about the lateral axis until the head meets the target.
+    miss = reach(arm, neck, target, iterations=60)
+    loc = head.matrix.to_translation()
+    head.matrix = Matrix.Translation(loc) @ head_level.to_matrix().to_4x4()
+    update()
+    rotate_about(head, X, up * math.radians(PROWL_HEAD_UP_DEG))
+    log(f"Neck forward {PROWL_NECK_REACH:.2f} and up {PROWL_NECK_RISE:.2f} of its length "
+        f"(off by {miss:.3f}); head up {PROWL_HEAD_UP_DEG:.0f}°")
+
+
+def prowl_tail(arm, up, ground):
+    """Tail streaming out behind: part of its S-curve taken out, then swung so its tip is just
+    above the ground (`ground`: the feet's height along UP)."""
+    tail = sorted((pb for pb in arm.pose.bones if re.match(r"^tail\d+$", base_name(pb.name))),
+                  key=lambda pb: int(base_name(pb.name)[4:]))
+    if not tail:
+        return
+    # Each bone turned part-way back in line with its parent.
+    for pb in tail[1:]:
+        parent_dir = (pb.parent.tail - pb.parent.head).normalized()
+        own = (pb.tail - pb.head).normalized()
+        a, b = own - X * own.dot(X), parent_dir - X * parent_dir.dot(X)
+        angle = math.atan2(X.dot(a.cross(b)), a.dot(b))
+        rotate_about(pb, X, angle * PROWL_TAIL_STRAIGHTEN)
+    base = tail[0].head.dot(UP) - ground
+    goal = ground + PROWL_TAIL_TIP * base
+    tip = lambda: tip_of(arm, tail[-1]).dot(UP)
+    # Swing the whole tail at its base until the tip is at the goal height (bisection on the angle).
+    lo, hi = math.radians(-60), math.radians(60)
+    start = tail[0].matrix.copy()
+    def at(angle):
+        tail[0].matrix = start
+        update()
+        rotate_about(tail[0], X, angle)
+        return tip()
+    rising = at(math.radians(5)) > at(math.radians(-5))
+    for _ in range(30):
+        mid = (lo + hi) / 2
+        if (at(mid) < goal) == rising:
+            lo = mid
+        else:
+            hi = mid
+    at((lo + hi) / 2)
+    log(f"Tail: {PROWL_TAIL_STRAIGHTEN * 100:.0f}% of its curve out, swung {math.degrees((lo + hi) / 2):+.0f}°, "
+        f"tip {(tip() - ground) / max(base, 1e-6):.2f} of the hips' height above the ground")
 
 
 def pose_foreleg(arm, up, hand_offset):
@@ -403,8 +526,12 @@ def mesh_points(meshes, step=5):
 
 def report(arm, meshes, ground, stance_height):
     pts = mesh_points(meshes)
-    lo = min(p.z for p in pts)
+    low = min(pts, key=lambda p: p.z)
+    lo = low.z
     hi = max(p.z for p in pts)
+    names = {b: (arm.matrix_world @ b.head) for b in arm.pose.bones}
+    near = min(names, key=lambda b: (names[b] - low).length)
+    log(f"Lowest point is nearest the bone '{base_name(near.name)}'")
     wide = max(p.x for p in pts) - min(p.x for p in pts)
     head = bone(arm, r"^head$")
     head_z = (arm.matrix_world @ head.head).z
@@ -479,9 +606,16 @@ def main(preview_dir=None):
     fore, hand = bone(arm, rf"^forearm\.{side}$"), bone(arm, rf"^hand\.{side}$")
     hand_offset = fore.matrix.inverted() @ hand.matrix if fore and hand else Matrix.Identity(4)
 
-    rear_up(arm, up)
-    pose_foreleg(arm, up, hand_offset)
-    pose_neck(arm, up, head_level)
+    # The ground along UP in armature space: the hind foot's mark.
+    ground_up = tip_of(arm, bone(arm, rf"^ankle\.{side}$")).dot(UP)
+    if STANCE == "prowl":
+        prowl(arm, up, forward)
+        prowl_neck(arm, up, forward, head_level)
+        prowl_tail(arm, up, ground_up)
+    else:
+        rear_up(arm, up)
+        pose_foreleg(arm, up, hand_offset)
+        pose_neck(arm, up, head_level)
     pose_wing(arm, forward)
     mirror_pose(arm)
     report(arm, meshes, ground, stance_height)

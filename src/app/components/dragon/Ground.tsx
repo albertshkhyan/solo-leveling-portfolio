@@ -1,10 +1,10 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { INTRO, impactEnvelope } from './choreography';
-import { HERO_LOOK } from './hero';
+import { HERO, HERO_LOOK } from './hero';
 import { EMBER_RED, KAMISH_RED, SHADOW_BLUE, type Director } from './director';
-import { UV_VERT } from './glsl';
+import { NOISE_GLSL, UV_VERT } from './glsl';
 import type { Stage } from './layout';
 
 export interface StageRef {
@@ -17,10 +17,107 @@ function projScale(camera: THREE.Camera, bufferHeight: number): number {
   return bufferHeight / (2 * Math.tan(THREE.MathUtils.degToRad(fov / 2)));
 }
 
+const GROUND_SIZE = 2400;
+const FLOOR = HERO.env.floor;
+
+/**
+ * The ground's material: dark stone, the floor tile repeated over it (once it has loaded), and the
+ * cracks painted into the tile glowing cyan: found by their colour (red well above green), since
+ * the download's emission map is empty. Over it, puddles of wet stone (a noise pattern in world
+ * metres): darker and glossy, so the rim lights glint in them, catching the sky at a grazing angle
+ * and the blurred glow of the cracks nearby. `userData.glow` is the cracks' strength, set each frame.
+ */
+function createFloorMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: '#0a0d1a', roughness: 0.97, metalness: 0 });
+  const W = FLOOR.wet;
+  const uniforms = {
+    uEmberGlow: { value: 0 },
+    uGlowColor: { value: new THREE.Color(FLOOR.glowColor) },
+    uWetLo: { value: 1 - W.coverage },
+    uWetScale: { value: W.scale },
+    uGloss: { value: W.gloss },
+    uSheen: { value: W.sheen },
+    uSheenColor: { value: new THREE.Color(W.sheenColor) },
+    uCrackWet: { value: W.crackGlow },
+  };
+  m.userData.glow = uniforms.uEmberGlow;
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFloorWorld;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFloorWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uEmberGlow;
+        uniform vec3 uGlowColor;
+        uniform float uWetLo;
+        uniform float uWetScale;
+        uniform float uGloss;
+        uniform float uSheen;
+        uniform vec3 uSheenColor;
+        uniform float uCrackWet;
+        varying vec3 vFloorWorld;
+        ${NOISE_GLSL}
+        float floorWet() {
+          vec2 p = vFloorWorld.xz * uWetScale;
+          float n = fbm(p + fbm(p * 2.3) * 0.6);
+          return smoothstep(uWetLo, uWetLo + 0.1, n);
+        }`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        float wet = floorWet();
+        roughnessFactor = mix(roughnessFactor, uGloss, wet);
+        diffuseColor.rgb *= mix(1.0, 0.4, wet);`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        #ifdef USE_MAP
+          vec3 ember = texture2D(map, vMapUv).rgb;
+          float hot = smoothstep(0.06, 0.25, ember.r - ember.g * 1.4);
+          // The same cracks, blurred (a coarse mip): their light spread over the wet stone round them.
+          vec3 soft = texture2D(map, vMapUv, 4.0).rgb;
+          float spread = smoothstep(0.02, 0.12, soft.r - soft.g * 1.3);
+          totalEmissiveRadiance += uGlowColor * uEmberGlow * (hot + spread * wet * uCrackWet);
+        #endif
+        float grazing = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 4.0);
+        totalEmissiveRadiance += uSheenColor * uSheen * wet * (0.15 + grazing);`
+      );
+  };
+  m.customProgramCacheKey = () => 'floor-wet-v1';
+  return m;
+}
+
 /** Dark ground plane under the character's boots, plus the dragon's contact shadow. */
 export function Ground({ director, stage }: { director: Director; stage: StageRef }) {
   const ground = useRef<THREE.Mesh>(null);
   const shadow = useRef<THREE.Mesh>(null);
+  const gl = useThree((s) => s.gl);
+  const floor = useMemo(() => createFloorMaterial(), []);
+  // The floor tile arrives after the storm is up (a small WebP): until then the ground is plain.
+  useEffect(() => {
+    let live = true;
+    new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}${FLOOR.url}`, (map) => {
+      if (!live) return map.dispose();
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.repeat.setScalar(GROUND_SIZE / FLOOR.tile);
+      map.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
+      floor.map = map;
+      // Lifted from the plain dark, so the stones show through it.
+      floor.color.set(FLOOR.color);
+      floor.needsUpdate = true;
+    });
+    return () => {
+      live = false;
+      floor.map?.dispose();
+      floor.dispose();
+    };
+  }, [floor, gl]);
   const shadowMat = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -43,6 +140,8 @@ export function Ground({ director, stage }: { director: Director; stage: StageRe
     const s = stage.current;
     if (!s) return;
     if (ground.current) ground.current.position.y = s.groundY;
+    const impact = director.introSkipped ? 0 : impactEnvelope(director.time + director.introOffset);
+    floor.userData.glow.value = (FLOOR.glow + impact * FLOOR.impactGlow) * director.fadeIn * (1 - director.shadow * 0.7);
     if (shadow.current) {
       const span = director.dragonSpan;
       const w = director.footprint;
@@ -56,8 +155,8 @@ export function Ground({ director, stage }: { director: Director; stage: StageRe
   return (
     <>
       <mesh ref={ground} rotation-x={-Math.PI / 2} receiveShadow={false}>
-        <planeGeometry args={[2400, 2400]} />
-        <meshStandardMaterial color="#1a0909" roughness={0.97} metalness={0} />
+        <planeGeometry args={[GROUND_SIZE, GROUND_SIZE]} />
+        <primitive object={floor} attach="material" />
       </mesh>
       <mesh ref={shadow} rotation-x={-Math.PI / 2} material={shadowMat} renderOrder={1}>
         <planeGeometry args={[1, 1]} />
@@ -164,7 +263,7 @@ void main() {
 }`;
 
 /** Touchdown: dust rolling outward, sparks, glowing embers, a ground shock ring and a light flash. */
-const DUST_RED = new THREE.Color(0.2, 0.06, 0.045);
+const DUST_BASE = new THREE.Color(0.06, 0.08, 0.16);
 const DUST_SHADOW = new THREE.Color(0.04, 0.06, 0.12);
 
 export function ImpactBurst({ director, stage, count }: { director: Director; stage: StageRef; count: number }) {
@@ -217,7 +316,7 @@ export function ImpactBurst({ director, stage, count }: { director: Director; st
     const dustMat = new THREE.ShaderMaterial({
       vertexShader: DUST_VERT,
       fragmentShader: DUST_FRAG,
-      uniforms: { ...shared, uColor: { value: new THREE.Color(0.2, 0.06, 0.045) } },
+      uniforms: { ...shared, uColor: { value: DUST_BASE.clone() } },
       transparent: true,
       depthWrite: false,
       fog: false,
@@ -267,7 +366,7 @@ export function ImpactBurst({ director, stage, count }: { director: Director; st
       p.visible = t >= 0 && t < 6;
     }
     const tint = (dust.material as THREE.ShaderMaterial).uniforms.uColor.value as THREE.Color;
-    tint.copy(DUST_RED).lerp(DUST_SHADOW, director.shadow);
+    tint.copy(DUST_BASE).lerp(DUST_SHADOW, director.shadow);
 
     if (ring.current) {
       const p = t / 1.1;

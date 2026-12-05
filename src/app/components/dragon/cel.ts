@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { HERO } from './hero';
-import { CHARACTER_DISTANCE, pointAtViewDistance, type Stage } from './layout';
+import { fitPosterFrameTo, type PosterFrame, type Stage } from './layout';
 
 /**
  * What the character and Igris share: the cel shading in their own colours, the ink line, and the
@@ -115,38 +114,12 @@ export function figureSpace(scene: THREE.Object3D, body: THREE.Mesh | null): Fig
   return { toRoot, toMesh, height, left };
 }
 
-/** The plane the character stands in: its origin (the point between his feet), its axes (facing the camera), and world units per metre. */
-export interface PosterFrame {
-  origin: THREE.Vector3;
-  quaternion: THREE.Quaternion;
-  scale: number;
-}
-
-export function createPosterFrame(): PosterFrame {
-  return { origin: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: 1 };
-}
-
-const _center = new THREE.Vector3();
-const _offset = new THREE.Vector3();
-const _up = new THREE.Vector3();
-const _look = new THREE.Matrix4();
+export { createPosterFrame, type PosterFrame } from './layout';
 
 /**
  * Fits the poster's window (HERO.character.frame, in the character's own plane) onto the DOM image's
  * box, using the unshaken camera: same centre, same height, facing the camera from where it stands.
  */
 export function fitPosterFrame(stage: Stage, camera: THREE.PerspectiveCamera, out: PosterFrame): PosterFrame {
-  const r = stage.character;
-  const F = HERO.character.frame;
-  const cx = (r.left + r.right) / 2;
-  _center.copy(pointAtViewDistance(camera, cx, (r.top + r.bottom) / 2, CHARACTER_DISTANCE));
-  const top = pointAtViewDistance(camera, cx, r.top, CHARACTER_DISTANCE);
-  const bottom = pointAtViewDistance(camera, cx, r.bottom, CHARACTER_DISTANCE);
-  out.scale = top.distanceTo(bottom) / (F.top - F.bottom);
-  _up.set(0, 1, 0).applyQuaternion(camera.quaternion);
-  _look.lookAt(camera.position, _center, _up);
-  out.quaternion.setFromRotationMatrix(_look);
-  _offset.set((F.left + F.right) / 2, (F.top + F.bottom) / 2, 0).multiplyScalar(out.scale).applyQuaternion(out.quaternion);
-  out.origin.copy(_center).sub(_offset);
-  return out;
+  return fitPosterFrameTo(stage.character, camera, out);
 }

@@ -335,7 +335,9 @@ export function FeetMist({ director, stage }: { director: Director; stage: Stage
     const s = stage.current;
     if (!m || !s || FX.feetMist.opacity <= 0) return;
     const width = director.footprint * 2.2;
-    const height = director.footprint * FX.feetMist.height;
+    // Up to its knees (`height` of its chest's height above the ground), thinning out on the way:
+    // sized by the footprint it rose over the legs of the dragon standing far back, and washed them out.
+    const height = Math.max(0, s.landing.y - s.groundY) * FX.feetMist.height;
     // Just in front of the feet (toward the camera), standing on the ground.
     _dir.set(camera.position.x - s.landing.x, 0, camera.position.z - s.landing.z).normalize();
     m.position.set(s.landing.x, s.groundY + height * 0.5, s.landing.z).addScaledVector(_dir, director.footprint * 0.45);
