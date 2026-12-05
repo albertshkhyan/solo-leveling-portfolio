@@ -308,11 +308,13 @@ export const HERO = {
   },
 
   /**
-   * Igris, the shadow knight who rises out of a pool of shadow at ARISE: the 3D model
-   * public/models/igris.glb (built by scripts/blender/igris.py). He rises in the pre-rendered
-   * summon video too (scripts/blender/summon.py) and is standing where it leaves him once it has
-   * played; when the live scene plays the summon instead, he rises here, on the same beats
-   * (IGRIS_RISE in choreography.ts). Cel shaded like the character, in a shadow's colours.
+   * Igris, the shadow knight who rises out of a pool of shadow at ARISE, kneeling (the model
+   * public/models/igris-kneel.glb, scripts/blender/igris_kneel.py), and stands (public/models/igris.glb,
+   * scripts/blender/igris.py) when his master calls up the System: a sweep of shadow changes one
+   * model into the other (IGRIS_STAND in choreography.ts). He rises in the pre-rendered summon
+   * video too (scripts/blender/summon.py) and is kneeling where it leaves him once it has played;
+   * when the live scene plays the summon instead, he rises here, on the same beats (IGRIS_RISE).
+   * Cel shaded like the character, in a shadow's colours, in an aura of shadow flame.
    */
   igris: {
     /**
@@ -358,8 +360,88 @@ export const HERO = {
       color: '#55c6ff',
       size: 0.06,
       intensity: 1.5,
-      /** How much brighter they flash as they come on (1 = twice as bright). */
+      /** How much brighter they flash as they come on (1 = twice as bright), when the System is
+       *  called (he stirs), and with a lightning strike (times the flash). */
       flare: 2,
+      stir: 1.6,
+      lightning: 0.9,
+    },
+    /**
+     * The kneeling model: he rises in it and keeps it until the System is called. Where its eyes
+     * are (igris_kneel.py's EYES line, as `eyes` above), and the sweep of shadow that changes it into
+     * the standing model, as the character's (HERO.character.arise): its band (metres), the margin
+     * the next model keeps ahead of it, how ragged its edge is, and the glow of its line of light.
+     */
+    kneel: {
+      eyes: {
+        left: [0.082, 1.023, 0.455] as [number, number, number],
+        right: [0.032, 0.992, 0.475] as [number, number, number],
+      },
+      band: 0.5,
+      margin: 0.08,
+      ragged: 0.12,
+      edgeGlow: 2.5,
+    },
+    /**
+     * The aura of shadow flame on him (ShadowAura.tsx): a hull of flame around his armour, seen only
+     * past his edges (never over the armour), climbing. How far out it reaches (metres) at rest and
+     * in a surge; its brightness at rest (the bloom starts at 1) and in a surge (the rise, the
+     * stand), the colours of the flames' body and their tips, how fast they climb (m/s) and how
+     * fine they are (per metre).
+     */
+    aura: {
+      shell: 0.04,
+      shellSurge: 0.1,
+      intensity: 0.3,
+      surge: 1.6,
+      core: '#7b5cff',
+      tip: '#3BA4FF',
+      climb: 1.2,
+      scale: 4.5,
+    },
+    /**
+     * His idle, once he stands: a guardian, alive but disciplined. The slow sway (degrees), the
+     * breath (how much taller he gets at the top of one, as a share; seconds per breath) and the
+     * nod that goes with it (degrees), and how far he turns toward the pointer (degrees).
+     */
+    idle: {
+      swayDeg: 1.1,
+      breath: 0.0055,
+      breathS: 4.8,
+      nodDeg: 0.5,
+      followDeg: 3,
+    },
+    /**
+     * His reaction to the System being called: how far he turns toward the phone (degrees, toward
+     * his left), and the burst of shadow at his feet (how many wisps).
+     */
+    react: {
+      attendDeg: 7,
+      burst: 56,
+    },
+    /** The wisps of shadow that leave him now and then (how many a second, idle), their life (s),
+     *  size (metres), colours, and how they rise (m/s) and drift. */
+    wisps: {
+      rate: 3.5,
+      life: 1.9,
+      size: 0.034,
+      bright: '#8d6dff',
+      dark: '#0c0820',
+      rise: [0.12, 0.4] as [number, number],
+      drift: 0.1,
+    },
+    /** The soft shadow he casts on the ground once the pool has closed (never floating): its size
+     *  (metres across and deep) standing and kneeling, its darkness, and the violet at its edge. */
+    contact: {
+      stand: [1.25, 0.8] as [number, number],
+      kneel: [2.0, 1.15] as [number, number],
+      opacity: 0.72,
+      glow: 0.05,
+    },
+    /** The wind in his plume and cape (the models' COLOR_0 alpha): his own breeze and gust, as the character's. */
+    wind: {
+      breeze: 0.025,
+      gust: 0.06,
     },
   },
 

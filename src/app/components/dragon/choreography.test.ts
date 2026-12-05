@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INTRO, SETTLED_TIME, introDolly, wingFold, ambientFlash, flapRate, flashEnvelope, flightProgress, impactEnvelope, landingDip, ROAR, roarOpenness, roarTurn, smoothstep, wingWeights, idleMove, flyAway, eyeGlow, fireBreath, IGRIS_RISE, igrisRise, chargeFlicker, ARISE_POSE, arisePose, SYSTEM_POSE, poseSweep, systemPose } from './choreography';
+import { INTRO, SETTLED_TIME, introDolly, wingFold, ambientFlash, flapRate, flashEnvelope, flightProgress, impactEnvelope, landingDip, ROAR, roarOpenness, roarTurn, smoothstep, wingWeights, idleMove, flyAway, eyeGlow, fireBreath, IGRIS_RISE, igrisRise, chargeFlicker, ARISE_POSE, arisePose, SYSTEM_POSE, poseSweep, systemPose, IGRIS_STAND, igrisStand, guardianIdle } from './choreography';
 
 describe('dragon choreography', () => {
   it('beats happen in order', () => {
@@ -248,5 +248,60 @@ describe('systemPose', () => {
     expect(systemPose(-0.1).posed).toBe(false);
     expect(systemPose((u0 + u1) / 2).posed).toBe(true);
     expect(systemPose(u1 + 10).sweep).toBeGreaterThan(1);
+  });
+});
+
+describe('igrisStand', () => {
+  it('kneels until the System is called, then stirs, sweeps up into the stand and holds it', () => {
+    const before = igrisStand(-1);
+    expect(before.posed).toBe(false);
+    expect(before.sweep).toBe(-1);
+    expect(before.rouse).toBe(0);
+    expect(before.surge).toBe(0);
+    expect(before.burst).toBe(0);
+    expect(igrisStand(IGRIS_STAND.rouse[1]).rouse).toBe(1);
+    const mid = igrisStand((IGRIS_STAND.up[0] + IGRIS_STAND.up[1]) / 2);
+    expect(mid.posed).toBe(true);
+    expect(mid.sweep).toBeGreaterThan(0);
+    expect(mid.sweep).toBeLessThan(1);
+    const done = igrisStand(IGRIS_STAND.up[1] + 10);
+    expect(done.posed).toBe(true);
+    expect(done.sweep).toBeGreaterThan(1);
+    expect(done.surge).toBe(0);
+    expect(done.attend).toBe(0);
+    expect(done.burst).toBeLessThan(0.01);
+  });
+
+  it('surges with the sweep and bursts as he comes up, then settles', () => {
+    expect(igrisStand(IGRIS_STAND.surge[1]).surge).toBeCloseTo(1, 6);
+    expect(igrisStand(IGRIS_STAND.burstAt).burst).toBeCloseTo(1, 6);
+    expect(igrisStand(IGRIS_STAND.burstAt + IGRIS_STAND.burstS * 2).burst).toBeLessThan(0.01);
+    let prev = 1;
+    for (let t = IGRIS_STAND.surge[1]; t <= IGRIS_STAND.surge[2]; t += 0.05) {
+      const v = igrisStand(t).surge;
+      expect(v).toBeLessThanOrEqual(prev + 1e-9);
+      prev = v;
+    }
+  });
+
+  it('glances at the phone after standing and looks back', () => {
+    const [a0, a1, a2] = IGRIS_STAND.attend;
+    expect(igrisStand(a0).attend).toBe(0);
+    expect(igrisStand((a0 + 0.5 + a1) / 2).attend).toBe(1);
+    expect(igrisStand(a2).attend).toBe(0);
+  });
+});
+
+describe('guardianIdle', () => {
+  it('breathes once a period and sways within bounds', () => {
+    expect(guardianIdle(0, 4).breath).toBeCloseTo(0, 6);
+    expect(guardianIdle(2, 4).breath).toBeCloseTo(1, 6);
+    expect(guardianIdle(4, 4).breath).toBeCloseTo(0, 6);
+    for (let t = 0; t < 60; t += 0.1) {
+      const g = guardianIdle(t, 4.6);
+      expect(Math.abs(g.sway)).toBeLessThanOrEqual(1);
+      expect(g.shimmer).toBeGreaterThanOrEqual(0);
+      expect(g.shimmer).toBeLessThanOrEqual(1);
+    }
   });
 });

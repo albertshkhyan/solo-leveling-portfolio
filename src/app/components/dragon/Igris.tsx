@@ -1,86 +1,125 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { HERO } from './hero';
 import { SHADOW_BLUE, SHADOW_VIOLET, type Director } from './director';
-import { IGRIS_RISE, igrisRise } from './choreography';
-import { CEL_GLSL, OUTLINE_FRAG, celUniforms, createPosterFrame, fitPosterFrame } from './cel';
+import { IGRIS_RISE, IGRIS_STAND, guardianIdle, igrisRise, igrisStand, smoothstep } from './choreography';
+import { CEL_GLSL, celUniforms, createPosterFrame, figureSpace, findBody, fitPosterFrame, type FigureSpace } from './cel';
+import { SWEEP_GLSL, UV_VERT, WIND_GLSL } from './glsl';
+import { Wisps, auraMaterial, contactMaterial, type WispEmitter } from './ShadowAura';
+import { ErrorBoundary } from '../ErrorBoundary';
 import type { StageRef } from './Ground';
 import type { StageLayout } from './layout';
-import { UV_VERT } from './glsl';
 
 /**
- * Igris: public/models/igris.glb, built by scripts/blender/igris.py from a Meshy AI generation: a
- * still figure (no skeleton) with a base colour texture, its creases inked in the vertex colours.
- * After replacing the model, bump `?v=` here.
+ * Igris: two still figures (no skeleton) built from one Meshy AI generation, each with a base colour
+ * texture, its creases inked in the vertex colours and the wind's weights in their alpha:
+ * public/models/igris.glb standing (scripts/blender/igris.py, wind by igris_kneel.py `stand`) and
+ * public/models/igris-kneel.glb kneeling (igris_kneel.py `kneel`: the standing model rigged and
+ * posed). After replacing a model, bump its `?v=` here.
  */
-export const IGRIS_MODEL_URL = `${import.meta.env.BASE_URL}models/igris.glb?v=1`;
+export const IGRIS_MODEL_URL = `${import.meta.env.BASE_URL}models/igris.glb?v=2`;
+export const IGRIS_KNEEL_MODEL_URL = `${import.meta.env.BASE_URL}models/igris-kneel.glb?v=1`;
 
 const I = HERO.igris;
 const CHARGE = HERO.charge;
+const K = I.kneel;
+const AURA = I.aura;
+const IDLE = I.idle;
+const REACT = I.react;
+const WISP = I.wisps;
+const CONTACT = I.contact;
+const W = I.wind;
 const EYE_COLOR = new THREE.Color(I.eyes.color);
 const POOL_COLOR = new THREE.Color(I.pool.color);
 
+/** The body of his standing model, in metres from between his feet, for the click target over him (not the sword or the cape). */
+const HIT_BOX = { x: [-0.42, 0.42] as const, y: [0, 2.3] as const, z: [-0.25, 0.3] as const };
+
 /**
- * His body, sunk `uSinkLocal` into the ground (in the mesh's own space) as he rises: nothing below
- * the pool's surface is drawn, and `vY` is the height above it, in metres.
+ * His body, blown by the wind (WIND_GLSL) and sunk `uSinkLocal` into the ground (in the mesh's own
+ * space) as he rises. `vRoot` is where each point is in metres from between his feet.
  */
 const VERT = /* glsl */ `
-uniform mat4 uToRoot;
+${WIND_GLSL}
 uniform vec3 uSinkLocal;
 varying vec3 vColor;
 varying vec2 vUv;
 varying vec3 vNormal;
 varying vec3 vView;
-varying float vY;
+varying vec3 vRoot;
 void main() {
   vColor = color.rgb;
   vUv = uv;
-  vec3 p = position - uSinkLocal;
-  vY = (uToRoot * vec4(p, 1.0)).y;
+  #ifdef USE_COLOR_ALPHA
+  float wind = color.a;
+  #else
+  float wind = 0.0;
+  #endif
+  vec3 p = windDisplace(position, wind) - uSinkLocal;
+  vRoot = (uToRoot * vec4(p, 1.0)).xyz;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vNormal = normalize(normalMatrix * normal);
   vView = -mv.xyz;
   gl_Position = projectionMatrix * mv;
 }`;
 
-/** Cel shaded (CEL_GLSL); while he rises, the band just above the pool is swallowed in shadow, with a line of light at its surface. */
+/**
+ * Cel shaded (CEL_GLSL), in a shadow's colours. Nothing below the ground is drawn. While he rises,
+ * the band just above the pool is swallowed in shadow, with a line of light at its surface; when he
+ * stands, the sweep (SWEEP_GLSL) changes the kneeling model into the standing one.
+ */
 const FRAG = /* glsl */ `
 ${CEL_GLSL}
+${SWEEP_GLSL}
 uniform float uSwallow;
-uniform float uBand;
-uniform vec3 uEdge;
+uniform float uSwallowBand;
+uniform vec3 uSwallowEdge;
 varying vec3 vColor;
 varying vec2 vUv;
 varying vec3 vNormal;
 varying vec3 vView;
-varying float vY;
 void main() {
-  if (vY < -0.004) discard;
+  if (vRoot.y < -0.004) discard;
+  float y = sweepHeight();
+  if (!sweepKeeps(y)) discard;
   vec3 base = texture2D(uMap, vUv).rgb * vColor;
-  vec3 col = celShade(base, normalize(vNormal), normalize(vView));
-  col *= 1.0 - (1.0 - smoothstep(0.0, uBand, vY)) * uSwallow;
-  col += uEdge * (1.0 - smoothstep(0.0, 0.06, vY)) * uSwallow;
+  vec3 col = sweepShade(celShade(base, normalize(vNormal), normalize(vView)), y);
+  col *= 1.0 - (1.0 - smoothstep(0.0, uSwallowBand, vRoot.y)) * uSwallow;
+  col += uSwallowEdge * (1.0 - smoothstep(0.0, 0.06, vRoot.y)) * uSwallow;
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;
 
-/** The ink line: the body again, pushed out along its normals, back faces only (sunk with him). */
+/** The ink line: the body again, pushed out along its normals, back faces only (blown and sunk with him). */
 const OUTLINE_VERT = /* glsl */ `
-uniform mat4 uToRoot;
+${WIND_GLSL}
 uniform vec3 uSinkLocal;
 uniform float uThickness;
-varying float vY;
+varying vec3 vRoot;
 void main() {
-  vec3 p = position - uSinkLocal;
-  vY = (uToRoot * vec4(p, 1.0)).y;
+  #ifdef USE_COLOR_ALPHA
+  float wind = color.a;
+  #else
+  float wind = 0.0;
+  #endif
+  vec3 p = windDisplace(position, wind) - uSinkLocal;
+  vRoot = (uToRoot * vec4(p, 1.0)).xyz;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   mv.xyz += normalize(normalMatrix * normal) * uThickness;
   gl_Position = projectionMatrix * mv;
 }`;
 
-const OUTLINE_CLIP_FRAG = OUTLINE_FRAG.replace('void main() {', 'varying float vY;\nvoid main() {\n  if (vY < -0.004) discard;');
+const OUTLINE_FRAG = /* glsl */ `
+${SWEEP_GLSL}
+uniform vec3 uColor;
+void main() {
+  if (vRoot.y < -0.004) discard;
+  if (!sweepKeeps(sweepHeight())) discard;
+  gl_FragColor = vec4(uColor, 1.0);
+  #include <colorspace_fragment>
+}`;
 
 /** The pool on the ground: a dark core (it darkens what is under it) and a glowing rim (added). */
 const POOL_FRAG = /* glsl */ `
@@ -220,13 +259,160 @@ function risingMaterial(fragmentShader: string, color: THREE.Color, size: number
   });
 }
 
+/** What one frame sets for both his models: the wind, the shadow of the rise, the sweep of the stand, the lightning. */
+function commonUniforms() {
+  return {
+    uTime: { value: 0 },
+    uBreeze: { value: 0 },
+    uGust: { value: 0 },
+    uSweep: { value: -3 },
+    uBand: { value: K.band },
+    uMargin: { value: K.margin },
+    uRagged: { value: K.ragged },
+    uEdge: { value: SHADOW_VIOLET.clone().multiplyScalar(K.edgeGlow) },
+    uSwallow: { value: 1 },
+    uSwallowBand: { value: I.band },
+    uSwallowEdge: { value: SHADOW_VIOLET.clone().multiplyScalar(I.edgeGlow) },
+    uFlash: { value: 0 },
+  };
+}
+type CommonUniforms = ReturnType<typeof commonUniforms>;
+
+/** Which side of the sweep a model is kept on: +1 above it, -1 below, 0 neither (gone). */
+type Keep = 1 | -1 | 0;
+
+/** The cel material, the ink line and the aura for one of his models, and what is its own. */
+interface FigureMaterials {
+  body: THREE.ShaderMaterial;
+  ink: THREE.ShaderMaterial;
+  aura: THREE.ShaderMaterial;
+  own: { uToRoot: { value: THREE.Matrix4 }; uToMesh: { value: THREE.Matrix3 }; uSinkLocal: { value: THREE.Vector3 }; uKeep: { value: number } };
+  /** The mesh's own units in a metre, for the aura's shell. */
+  meshPerMetre: number;
+  space: FigureSpace | null;
+}
+
+function figureMaterials(common: CommonUniforms, keep: Keep): FigureMaterials {
+  const own = {
+    uToRoot: { value: new THREE.Matrix4() },
+    uToMesh: { value: new THREE.Matrix3() },
+    uSinkLocal: { value: new THREE.Vector3() },
+    uKeep: { value: keep as number },
+  };
+  return {
+    body: new THREE.ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      vertexColors: true,
+      uniforms: { ...celUniforms(I, SHADOW_BLUE), ...common, ...own },
+      fog: false,
+    }),
+    ink: new THREE.ShaderMaterial({
+      vertexShader: OUTLINE_VERT,
+      fragmentShader: OUTLINE_FRAG,
+      vertexColors: true,
+      uniforms: { ...common, ...own, uThickness: { value: 0 }, uColor: { value: new THREE.Color(I.outlineColor) } },
+      side: THREE.BackSide,
+      fog: false,
+    }),
+    aura: auraMaterial(common, own, AURA, 2.3),
+    own,
+    meshPerMetre: 1,
+    space: null,
+  };
+}
+
+function setKeep(m: FigureMaterials, keep: Keep) {
+  m.own.uKeep.value = keep;
+}
+
+function disposeMaterials(m: FigureMaterials) {
+  m.body.dispose();
+  m.ink.dispose();
+  m.aura.dispose();
+}
+
+/**
+ * Dresses a loaded body in the cel material (its own texture), and draws it twice more: as the ink
+ * line and as the aura's shell. Marks it as his, for the click over him. Returns the undoing.
+ */
+function dress(body: THREE.Mesh, m: FigureMaterials, space: FigureSpace): () => void {
+  const loaded = body.material;
+  m.body.uniforms.uMap.value = (loaded as THREE.MeshStandardMaterial).map ?? null;
+  m.own.uToRoot.value.copy(space.toRoot);
+  m.own.uToMesh.value.copy(space.toMesh);
+  m.meshPerMetre = new THREE.Vector3(1, 0, 0).applyMatrix3(space.toMesh).length();
+  m.aura.uniforms.uHeight.value = space.height;
+  m.space = space;
+  body.material = m.body;
+  body.frustumCulled = false; // it is moved in the shader
+  body.renderOrder = 2;
+  body.userData.actor = 'igris';
+  const twins: THREE.Mesh[] = [];
+  if (body.parent) {
+    const twin = (material: THREE.Material, renderOrder: number) => {
+      const t = new THREE.Mesh(body.geometry, material);
+      t.position.copy(body.position);
+      t.quaternion.copy(body.quaternion);
+      t.scale.copy(body.scale);
+      t.frustumCulled = false;
+      t.renderOrder = renderOrder;
+      body.parent!.add(t);
+      twins.push(t);
+    };
+    if (I.outline > 0) twin(m.ink, 2);
+    twin(m.aura, 3);
+  }
+  return () => {
+    body.material = loaded;
+    delete body.userData.actor;
+    for (const t of twins) t.removeFromParent();
+  };
+}
+
+/** His kneeling model, dressed once it is in. */
+function Figure({ url, materials, ready, onDressed }: { url: string; materials: FigureMaterials; ready: MutableRefObject<boolean>; onDressed: () => void }) {
+  const { scene } = useGLTF(url, false, true);
+  const body = useMemo(() => findBody(scene), [scene]);
+  const space = useMemo(() => figureSpace(scene, body), [scene, body]);
+  useLayoutEffect(() => {
+    if (!body) return;
+    const undress = dress(body, materials, space);
+    ready.current = true;
+    onDressed();
+    return () => {
+      ready.current = false;
+      undress();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [body, materials, space, ready]);
+  if (!body) return null;
+  return <primitive object={scene} />;
+}
+
+/** Rendered in place of a model that failed to load: says so. */
+function Failed({ onFail }: { onFail: () => void }) {
+  useEffect(onFail, [onFail]);
+  return null;
+}
+
 const _target = new THREE.Vector3();
 const _normal = new THREE.Vector3();
 const _toCamera = new THREE.Vector3();
 const _sink = new THREE.Vector3();
 const _yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(I.place.yawDeg));
-const _box = new THREE.Box3();
 const _probe = new THREE.Vector3();
+const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _corner = new THREE.Vector3();
+
+/** The click target over him, on the page (CSS px from the canvas's top left), or hidden. */
+interface TargetBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  shown: boolean;
+}
 
 interface IgrisProps {
   director: Director;
@@ -235,87 +421,63 @@ interface IgrisProps {
   layout: MutableRefObject<StageLayout | null>;
   baseCamera: THREE.PerspectiveCamera;
   reducedMotion: boolean;
+  /** Full effects, or the lighter aura and fewer wisps (phones, or a frame rate that fell). */
+  highQuality?: boolean;
+  /** An element on the page to lay over him once he stands (the click that opens his status): its box is written here. */
+  target?: RefObject<HTMLElement>;
+  /** Called once he has stood up (the sweep is done) and can be clicked. */
+  onStood?: () => void;
 }
 
 /**
- * Igris, who rises out of a pool of shadow at ARISE and then stands behind the character, on the
- * camera's side of him. He is placed where the summon video leaves him (HERO.igris.place: his feet
- * in the character's plane), then pushed back along the camera's ray to his own depth and scaled to
- * match, so the character hides his sword and cape. Where that would put him over the text column
- * (narrower screens, where the video is not played) or off the screen (phones), he moves in behind
- * the character instead. He is not drawn until summoned (director.igrisAt); before that, only his
- * pool shows, dimly, while Summon is charged (director.charge).
+ * Igris, who rises out of a pool of shadow at ARISE, kneeling, one fist on his raised knee, his
+ * sword's point on the ground, and kneels behind the character, on the camera's side of him, until
+ * his master calls up the System: then he stirs, a sweep of shadow passes up him and behind it he
+ * is standing, and he stands guard from then on, breathing, swaying a little, turning toward the
+ * pointer, his eyes answering the lightning, in an aura of shadow flame (ShadowAura.tsx).
+ *
+ * He is placed where the summon video leaves him (HERO.igris.place: his feet in the character's
+ * plane), then pushed back along the camera's ray to his own depth and scaled to match, so the
+ * character hides his sword and cape. Where that would put him over the text column (narrower
+ * screens, where the video is not played) or off the screen (phones), he moves in behind the
+ * character instead. He is not drawn until summoned (director.igrisAt); before that, only his pool
+ * shows, dimly, while Summon is charged (director.charge).
+ *
+ * His poses are two models (no skeleton; see IGRIS_MODEL_URL). If the kneeling one is not in by
+ * the time the rise starts (or failed to load), he rises standing instead, and the stand is skipped.
  */
-export function Igris({ director, stage, layout, baseCamera, reducedMotion }: IgrisProps) {
+export function Igris({ director, stage, layout, baseCamera, reducedMotion, highQuality = true, target, onStood }: IgrisProps) {
   const root = useRef<THREE.Group>(null);
-  const eyeL = useRef<THREE.Mesh>(null);
-  const eyeR = useRef<THREE.Mesh>(null);
+  const figure = useRef<THREE.Group>(null);
+  const kneelGroup = useRef<THREE.Group>(null);
+  const standGroup = useRef<THREE.Group>(null);
+  const eyes = useRef<(THREE.Mesh | null)[]>([null, null, null, null]);
   const poolMesh = useRef<THREE.Mesh>(null);
+  const contactMesh = useRef<THREE.Mesh>(null);
+  const wisps = useRef<WispEmitter>(null);
   const frame = useMemo(() => createPosterFrame(), []);
-  const gl = useThree((s) => s.gl);
+  const { gl, camera, scene: world, size } = useThree();
+  // Both models are fetched together, once he is mounted (after the character is drawn).
+  useGLTF.preload(IGRIS_KNEEL_MODEL_URL, false, true);
   const { scene } = useGLTF(IGRIS_MODEL_URL, false, true);
+  const body = useMemo(() => findBody(scene), [scene]);
+  const space = useMemo(() => figureSpace(scene, body), [scene, body]);
 
-  const body = useMemo(() => {
-    let mesh: THREE.Mesh | null = null;
-    scene.traverse((o) => {
-      if (!mesh && (o as THREE.Mesh).isMesh) mesh = o as THREE.Mesh;
-    });
-    return mesh as THREE.Mesh | null;
-  }, [scene]);
+  const common = useMemo(() => commonUniforms(), []);
+  const stand = useMemo(() => figureMaterials(common, -1), [common]);
+  const kneel = useMemo(() => figureMaterials(common, 1), [common]);
+  const kneelReady = useRef(false);
+  const [kneelFailed, setKneelFailed] = useState(false);
+  // Which model he rose in, decided as the rise starts; and the one-offs of the stand.
+  const riseWith = useRef<'kneel' | 'stand' | null>(null);
+  const burstDone = useRef(false);
+  const stoodTold = useRef(false);
+  const yaw = useRef(0);
+  const owed = useRef(0);
+  const box = useRef<TargetBox>({ left: 0, top: 0, width: 0, height: 0, shown: false });
+  const onStoodRef = useRef(onStood);
+  onStoodRef.current = onStood;
 
-  // From the mesh's own space (quantised, in the compressed file) to metres from between his feet;
-  // his height and how far he reaches to his right (the screen's left) in those metres.
-  const space = useMemo(() => {
-    const toRoot = new THREE.Matrix4();
-    const toMesh = new THREE.Matrix3();
-    let height = 2.3;
-    let left = -0.6;
-    if (body) {
-      scene.updateMatrixWorld(true);
-      toRoot.copy(scene.matrixWorld).invert().multiply(body.matrixWorld);
-      toMesh.setFromMatrix4(toRoot).invert();
-      body.geometry.computeBoundingBox();
-      _box.copy(body.geometry.boundingBox!).applyMatrix4(toRoot);
-      height = _box.max.y;
-      left = _box.min.x;
-    }
-    return { toRoot, toMesh, height, left };
-  }, [scene, body]);
-
-  const material = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        vertexShader: VERT,
-        fragmentShader: FRAG,
-        vertexColors: true,
-        uniforms: {
-          ...celUniforms(I, SHADOW_BLUE),
-          uToRoot: { value: new THREE.Matrix4() },
-          uSinkLocal: { value: new THREE.Vector3() },
-          uSwallow: { value: 1 },
-          uBand: { value: I.band },
-          uEdge: { value: SHADOW_VIOLET.clone().multiplyScalar(I.edgeGlow) },
-        },
-        fog: false,
-      }),
-    []
-  );
-  const outline = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        vertexShader: OUTLINE_VERT,
-        fragmentShader: OUTLINE_CLIP_FRAG,
-        uniforms: {
-          uToRoot: material.uniforms.uToRoot,
-          uSinkLocal: material.uniforms.uSinkLocal,
-          uThickness: { value: 0 },
-          uColor: { value: new THREE.Color(I.outlineColor) },
-        },
-        side: THREE.BackSide,
-        fog: false,
-      }),
-    [material]
-  );
   const pool = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -332,7 +494,8 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion }: Ig
       }),
     []
   );
-  const poolGeometry = useMemo(() => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), []);
+  const contact = useMemo(() => contactMaterial(SHADOW_VIOLET.clone().multiplyScalar(CONTACT.glow)), []);
+  const planeGeometry = useMemo(() => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), []);
   const smoke = useMemo(
     () => ({
       geometry: risingGeometry(I.smoke, IGRIS_RISE.smoke, [0.95, 1.35], [0.5, 1.1], 0.75, 11),
@@ -350,7 +513,7 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion }: Ig
   const eye = useMemo(
     () => ({
       geometry: new THREE.PlaneGeometry(I.eyes.size, I.eyes.size),
-      material: new THREE.ShaderMaterial({
+      kneel: new THREE.ShaderMaterial({
         vertexShader: EYE_VERT,
         fragmentShader: EYE_FRAG,
         uniforms: { uColor: { value: EYE_COLOR.clone() }, uIntensity: { value: 0 } },
@@ -362,49 +525,45 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion }: Ig
     }),
     []
   );
+  const eyeStand = useMemo(() => eye.kneel.clone(), [eye]);
   useEffect(
     () => () => {
-      for (const m of [material, outline, pool, smoke.material, motes.material, eye.material]) m.dispose();
-      for (const g of [poolGeometry, smoke.geometry, motes.geometry, eye.geometry]) g.dispose();
+      disposeMaterials(stand);
+      disposeMaterials(kneel);
+      for (const m of [pool, contact, smoke.material, motes.material, eye.kneel, eyeStand]) m.dispose();
+      for (const g of [planeGeometry, smoke.geometry, motes.geometry, eye.geometry]) g.dispose();
     },
-    [material, outline, pool, poolGeometry, smoke, motes, eye]
+    [stand, kneel, pool, contact, planeGeometry, smoke, motes, eye, eyeStand]
   );
 
-  // Dress the loaded mesh in the cel material (its own texture) and draw it again as the ink line.
+  // The shaders are compiled as soon as a model is dressed, not on the frame he first shows.
+  const precompile = () => {
+    const g = root.current;
+    if (!g || typeof gl.compileAsync !== 'function') return;
+    gl.compileAsync(g, camera, world).catch(() => {});
+  };
+
   useLayoutEffect(() => {
     if (!body) return;
-    const loaded = body.material;
-    material.uniforms.uMap.value = (loaded as THREE.MeshStandardMaterial).map ?? null;
-    (material.uniforms.uToRoot.value as THREE.Matrix4).copy(space.toRoot);
-    body.material = material;
-    body.frustumCulled = false; // it is moved in the shader
-    body.renderOrder = 2;
-    let ink: THREE.Mesh | null = null;
-    if (I.outline > 0 && body.parent) {
-      ink = new THREE.Mesh(body.geometry, outline);
-      ink.position.copy(body.position);
-      ink.quaternion.copy(body.quaternion);
-      ink.scale.copy(body.scale);
-      ink.frustumCulled = false;
-      ink.renderOrder = 2;
-      body.parent.add(ink);
-    }
-    return () => {
-      body.material = loaded;
-      ink?.removeFromParent();
-    };
-  }, [body, material, outline, space]);
+    const undress = dress(body, stand, space);
+    precompile();
+    return undress;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [body, stand, space]);
 
-  useFrame(() => {
+  useFrame((_, rawDelta) => {
     const g = root.current;
+    const f = figure.current;
     const s = stage.current;
-    if (!g) return;
+    if (!g || !f) return;
     if (!s || !body) {
       g.visible = false;
       return;
     }
     const at = director.igrisAt;
     const charge = reducedMotion ? 0 : director.charge;
+    const dt = Math.min(rawDelta, 1 / 20);
+    const H = space.height;
 
     // He is placed even before he is summoned: his master's shadow reaches to where he will rise.
     // Where the summon video leaves him: his feet seen in the character's plane...
@@ -418,7 +577,7 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion }: Ig
     const text = layout.current?.text;
     const beside = text && text.right < (s.character.left + s.character.right) / 2;
     const limit = (beside ? text.right : -1) + I.textGap * 2;
-    const edge = ndcX(x + space.left * P.scale, P.y + space.height * P.scale * 0.5);
+    const edge = ndcX(x + space.left * P.scale, P.y + H * P.scale * 0.5);
     if (edge < limit) x += (limit - edge) / (ndcX(1, 0) - ndcX(0, 0));
     _target.set(x, P.y, 0).multiplyScalar(frame.scale).applyQuaternion(frame.quaternion).add(frame.origin);
     // ...pushed back along the camera's ray to his own depth, and grown to look the same size there.
@@ -431,24 +590,98 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion }: Ig
     g.scale.setScalar(scale);
     director.igrisFeet.copy(g.position);
     g.visible = at !== null || charge > 0.001;
-    if (!g.visible) return;
+    if (!g.visible) {
+      if (target?.current && box.current.shown) {
+        box.current.shown = false;
+        target.current.style.visibility = 'hidden';
+      }
+      return;
+    }
 
     // The rise: in reduced motion he is simply there from ARISE on, without the pool or the smoke.
     // Not summoned yet (only the charge's pool shows): as before the rise, with the particles unborn.
     let t = at === null ? -10 : director.time - at;
     if (reducedMotion) t = t >= IGRIS_RISE.rise[0] ? Infinity : -1;
+    // He rises kneeling if that model is in by then; else standing (and the stand below is skipped).
+    // After the video (which showed him kneeling) he waits for that model instead, unless it failed.
+    if (riseWith.current === null && t >= IGRIS_RISE.rise[0] - 0.05) {
+      if (kneelReady.current && !kneelFailed) riseWith.current = 'kneel';
+      else if (kneelFailed || Number.isFinite(at)) riseWith.current = 'stand';
+      else {
+        g.visible = false;
+        return;
+      }
+    }
+    const kneeling = riseWith.current === 'kneel';
     const r = igrisRise(t);
-    const sink = r.sink * space.height * 1.03;
-    (material.uniforms.uSinkLocal.value as THREE.Vector3).copy(_sink.set(0, sink, 0).applyMatrix3(space.toMesh));
-    material.uniforms.uSwallow.value = r.swallow;
-    material.uniforms.uFlash.value = director.flash;
-    outline.uniforms.uThickness.value = I.outline * space.height * scale;
-    body.visible = r.sink < 1;
-    // The charge's glow hands over to the rise's as the summon starts.
+    const riseHeight = kneeling && kneel.space ? kneel.space.height : H;
+    const sink = r.sink * riseHeight * 1.03;
+    for (const m of [stand, kneel]) m.own.uSinkLocal.value.copy(_sink.set(0, sink, 0).applyMatrix3(m.own.uToMesh.value));
+    common.uSwallow.value = r.swallow;
+    common.uFlash.value = director.flash;
+    const risen = t >= IGRIS_RISE.rise[1] + IGRIS_RISE.settle;
+
+    // The stand: from the System's call (director.systemAt), once he has risen, if he rose kneeling.
+    let st = igrisStand(-1);
+    let u = -1;
+    let sweep = -3; // metres from his feet: far below him, doing nothing
+    let standPosed = false;
+    let done = false;
+    if (kneeling && director.systemAt !== null && risen) {
+      const standAt = Math.max(director.systemAt, at === null ? -Infinity : at + IGRIS_RISE.rise[1] + IGRIS_RISE.settle);
+      u = director.time - standAt;
+      if (u >= 0) {
+        st = igrisStand(u);
+        if (reducedMotion) {
+          standPosed = u >= IGRIS_STAND.up[1];
+          done = standPosed;
+        } else {
+          standPosed = st.posed;
+          done = standPosed && st.progress >= 1;
+          if (standPosed && !done) sweep = st.sweep * H;
+        }
+      }
+    }
+    common.uSweep.value = sweep;
+    setKeep(kneel, 1);
+    setKeep(stand, !kneeling || done ? 1 : -1);
+    if (kneelGroup.current) kneelGroup.current.visible = kneeling && !done && r.sink < 1;
+    if (standGroup.current) standGroup.current.visible = kneeling ? standPosed : r.sink < 1;
+    // How far he is standing: the standing model's share of him (its shadow, its eyes, his idle).
+    const standMix = !kneeling ? 1 : done ? 1 : standPosed ? st.progress : 0;
+    const stood = !kneeling ? smoothstep(IGRIS_RISE.rise[1], IGRIS_RISE.rise[1] + IGRIS_RISE.settle, t) : done ? 1 : 0;
+    if (stood >= 1 && !stoodTold.current) {
+      stoodTold.current = true;
+      onStoodRef.current?.();
+    }
+
+    // The guardian's idle, once he stands: breath, sway, the pointer; the glance toward the phone.
+    const idle = guardianIdle(director.time, IDLE.breathS);
+    const life = reducedMotion ? 0 : stood;
+    const follow = THREE.MathUtils.clamp(director.pointer.x - ndcX(x, P.y + H * P.scale * 0.5), -1, 1) * THREE.MathUtils.degToRad(IDLE.followDeg);
+    const attend = reducedMotion ? 0 : st.attend * THREE.MathUtils.degToRad(REACT.attendDeg);
+    yaw.current = THREE.MathUtils.damp(yaw.current, life * (follow + idle.sway * THREE.MathUtils.degToRad(IDLE.swayDeg)) + attend, 2.5, dt);
+    const breath = life * idle.breath;
+    f.quaternion.setFromEuler(_euler.set(-breath * THREE.MathUtils.degToRad(IDLE.nodDeg), yaw.current, 0));
+    f.scale.set(1 - breath * IDLE.breath * 0.3, 1 + breath * IDLE.breath, 1 - breath * IDLE.breath * 0.3);
+
+    // The pool: the charge's glow hands over to the rise's as the summon starts.
     const pulse = 0.85 + 0.15 * Math.sin(director.time * 4);
     pool.uniforms.uStrength.value = Math.max(r.pool, charge * CHARGE.pool * pulse);
     const poolSize = Math.max(r.poolSize, charge * CHARGE.poolSize);
     poolMesh.current?.scale.set(I.pool.radius * poolSize, 1, I.pool.radius * poolSize);
+    // His shadow on the ground takes over as the pool closes: wide while he kneels, under him standing.
+    const [c0, c1] = IGRIS_RISE.poolClose;
+    const grounded = reducedMotion ? (t >= IGRIS_RISE.rise[0] ? 1 : 0) : smoothstep(c0, c1, t);
+    contact.uniforms.uOpacity.value = CONTACT.opacity * grounded;
+    contact.uniforms.uTime.value = director.time;
+    if (contactMesh.current) {
+      const w = THREE.MathUtils.lerp(CONTACT.kneel[0], CONTACT.stand[0], standMix);
+      const d = THREE.MathUtils.lerp(CONTACT.kneel[1], CONTACT.stand[1], standMix);
+      contactMesh.current.scale.set(w / 2, 1, d / 2);
+      contactMesh.current.position.set(THREE.MathUtils.lerp(0.25, 0.05, standMix), 0.006, THREE.MathUtils.lerp(0.08, 0, standMix));
+      contactMesh.current.visible = grounded > 0.001;
+    }
 
     const proj = gl.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(baseCamera.fov / 2)));
     for (const m of [smoke.material, motes.material]) {
@@ -456,31 +689,149 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion }: Ig
       m.uniforms.uScale.value = scale;
       m.uniforms.uProj.value = proj;
     }
-    const lit = r.eyes * I.eyes.intensity * (1 + I.eyes.flare * r.eyeFlare);
-    eye.material.uniforms.uIntensity.value = lit;
-    for (const [mesh, p] of [
-      [eyeL.current, I.eyes.left],
-      [eyeR.current, I.eyes.right],
-    ] as const) {
-      if (!mesh) continue;
+
+    // The wind in his plume and cape: the breeze, the dragon's gusts, and the power of the stand.
+    common.uTime.value = reducedMotion ? 0 : director.time;
+    common.uBreeze.value = reducedMotion ? 0 : W.breeze;
+    common.uGust.value = reducedMotion ? 0 : W.gust * Math.min(1.5, director.gust + 0.5 * director.charge + 0.9 * st.surge);
+
+    // The aura: faint while he is under, surging as he rises and as he stands, a shimmer at rest;
+    // lightning brightens it. The shell reaches further out in a surge.
+    const riseSurge = smoothstep(IGRIS_RISE.rise[0], IGRIS_RISE.rise[1], t) * (1 - smoothstep(IGRIS_RISE.rise[1] + IGRIS_RISE.settle, IGRIS_RISE.rise[1] + IGRIS_RISE.settle + 1.6, t));
+    const surge = reducedMotion ? 0 : Math.max(st.surge, riseSurge);
+    const auraOn = r.eyes * (0.35 + 0.65 * (1 - r.sink)) * (reducedMotion ? 0.6 : 1);
+    const intensity = (AURA.intensity * (0.75 + 0.5 * idle.shimmer) + AURA.surge * surge) * (1 + 0.6 * director.flash) * auraOn;
+    const shell = AURA.shell + (AURA.shellSurge - AURA.shell) * surge;
+    for (const m of [stand, kneel]) {
+      m.aura.uniforms.uIntensity.value = intensity;
+      m.aura.uniforms.uShimmer.value = idle.shimmer;
+      m.aura.uniforms.uDetail.value = highQuality ? 1 : 0;
+      m.aura.uniforms.uShellLocal.value = shell * m.meshPerMetre;
+      m.ink.uniforms.uThickness.value = I.outline * H * scale;
+    }
+
+    // Wisps of shadow: a burst at his feet as he comes up, and a trickle off him while he stands.
+    if (!reducedMotion && wisps.current) {
+      if (st.burst > 0 && !burstDone.current) {
+        burstDone.current = true;
+        wisps.current.emit(highQuality ? REACT.burst : REACT.burst >> 1, { x: [-0.6, 0.6], y: [0, 0.3], z: [-0.4, 0.4] }, 1.7);
+      }
+      owed.current += WISP.rate * (highQuality ? 1 : 0.5) * dt * life;
+      const n = Math.floor(owed.current);
+      if (n > 0) {
+        owed.current -= n;
+        wisps.current.emit(n, { x: [-0.45, 0.45], y: [0.15, H * 0.95], z: [-0.25, 0.25] });
+      }
+    }
+
+    // His eyes: on as he finishes rising (a flash), flaring as he stirs for the stand and with the
+    // lightning. The kneeling model's until the sweep passes them, the standing one's after.
+    const stir = u >= 0 ? st.rouse * (1 - smoothstep(IGRIS_STAND.up[1], IGRIS_STAND.up[1] + 0.8, u)) : 0;
+    const lightning = reducedMotion ? 0 : I.eyes.lightning * director.flash;
+    const lit = r.eyes * I.eyes.intensity * (1 + I.eyes.flare * r.eyeFlare) * (1 + I.eyes.stir * stir + lightning);
+    const hb = K.band * 0.5;
+    const passed = (y: number) => (done ? 1 : standPosed ? smoothstep(y - hb, y + hb, sweep) : 0);
+    const kneelEyes = kneeling ? 1 - passed(K.eyes.left[1]) : 0;
+    const standEyes = kneeling ? passed(I.eyes.left[1]) : 1;
+    eye.kneel.uniforms.uIntensity.value = lit * kneelEyes;
+    eyeStand.uniforms.uIntensity.value = lit * standEyes;
+    const places = [
+      [K.eyes.left, kneelEyes],
+      [K.eyes.right, kneelEyes],
+      [I.eyes.left, standEyes],
+      [I.eyes.right, standEyes],
+    ] as const;
+    places.forEach(([p, on], i) => {
+      const mesh = eyes.current[i];
+      if (!mesh) return;
       mesh.position.set(p[0], p[1] - sink, p[2]);
-      mesh.visible = lit > 0.001 && p[1] - sink > 0;
+      mesh.visible = lit * on > 0.001 && p[1] - sink > 0;
+    });
+
+    // The click target over him, on the page: his body's box (not the sword or the cape), projected.
+    const el = target?.current;
+    if (el) {
+      const b = box.current;
+      const shown = stood >= 1;
+      if (shown) {
+        f.updateMatrixWorld(true);
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const cx of HIT_BOX.x)
+          for (const cy of HIT_BOX.y)
+            for (const cz of HIT_BOX.z) {
+              _corner.set(cx, cy, cz).applyMatrix4(f.matrixWorld).project(camera);
+              minX = Math.min(minX, _corner.x);
+              maxX = Math.max(maxX, _corner.x);
+              minY = Math.min(minY, _corner.y);
+              maxY = Math.max(maxY, _corner.y);
+            }
+        const left = ((minX + 1) / 2) * size.width;
+        const right = ((maxX + 1) / 2) * size.width;
+        const top = ((1 - maxY) / 2) * size.height;
+        const bottom = ((1 - minY) / 2) * size.height;
+        const moved = Math.abs(left - b.left) > 1 || Math.abs(top - b.top) > 1 || Math.abs(right - left - b.width) > 1 || Math.abs(bottom - top - b.height) > 1;
+        if (moved) {
+          b.left = left;
+          b.top = top;
+          b.width = right - left;
+          b.height = bottom - top;
+          el.style.left = `${left.toFixed(1)}px`;
+          el.style.top = `${top.toFixed(1)}px`;
+          el.style.width = `${(right - left).toFixed(1)}px`;
+          el.style.height = `${(bottom - top).toFixed(1)}px`;
+        }
+      }
+      if (shown !== b.shown) {
+        b.shown = shown;
+        el.style.visibility = shown ? 'visible' : 'hidden';
+      }
     }
   });
 
   if (!body) return null;
+  const wispCapacity = highQuality ? 240 : 120;
   return (
     <group ref={root} visible={false}>
-      <primitive object={scene} />
+      <group ref={figure}>
+        {/* The standing model: the one this component loads (his placement is measured on it). */}
+        <group ref={standGroup} visible={false}>
+          <primitive object={scene} />
+        </group>
+        {/* The kneeling model, in which he rises: fetched with the other; if it fails, he rises standing. */}
+        <group ref={kneelGroup} visible={false}>
+          {!kneelFailed && (
+            <ErrorBoundary fallback={<Failed onFail={() => setKneelFailed(true)} />}>
+              <Suspense fallback={null}>
+                <Figure url={IGRIS_KNEEL_MODEL_URL} materials={kneel} ready={kneelReady} onDressed={precompile} />
+              </Suspense>
+            </ErrorBoundary>
+          )}
+        </group>
+        {[0, 1, 2, 3].map((i) => (
+          <mesh
+            key={i}
+            ref={(m) => {
+              eyes.current[i] = m;
+            }}
+            geometry={eye.geometry}
+            material={i < 2 ? eye.kneel : eyeStand}
+            renderOrder={4}
+            visible={false}
+          />
+        ))}
+      </group>
+      <mesh ref={contactMesh} geometry={planeGeometry} material={contact} position={[0, 0.006, 0]} renderOrder={1} visible={false} />
       {!reducedMotion && (
         <>
-          <mesh ref={poolMesh} geometry={poolGeometry} material={pool} position={[0, 0.005, 0]} renderOrder={1} />
+          <mesh ref={poolMesh} geometry={planeGeometry} material={pool} position={[0, 0.005, 0]} renderOrder={1} />
           <points geometry={smoke.geometry} material={smoke.material} frustumCulled={false} renderOrder={3} />
           <points geometry={motes.geometry} material={motes.material} frustumCulled={false} renderOrder={4} />
+          <Wisps ref={wisps} director={director} look={WISP} capacity={wispCapacity} />
         </>
       )}
-      <mesh ref={eyeL} geometry={eye.geometry} material={eye.material} renderOrder={4} visible={false} />
-      <mesh ref={eyeR} geometry={eye.geometry} material={eye.material} renderOrder={4} visible={false} />
     </group>
   );
 }

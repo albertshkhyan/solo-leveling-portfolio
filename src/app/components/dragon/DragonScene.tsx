@@ -1,5 +1,5 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Suspense, useEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
 import { PerformanceMonitor, useGLTF } from '@react-three/drei';
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
@@ -69,9 +69,57 @@ export interface DragonSceneProps {
   system?: boolean;
   /** Called once the System's status window is fully drawn on his phone. */
   onSystemOpened?: () => void;
+  /** An element to lay over Igris once he stands (the click that opens his status): the scene keeps its box over him. */
+  igrisTarget?: RefObject<HTMLElement>;
+  /** Called once Igris has stood up and can be clicked. */
+  onIgrisStood?: () => void;
+  /** Filled with what the page can ask the scene (hit tests on the actors), while the scene is up. */
+  sceneApi?: MutableRefObject<SceneApi | null>;
 }
 
 export type IgrisCall = 'down' | 'rise' | 'up';
+
+/** Who can be clicked in the scene. */
+export type Actor = 'jinwoo' | 'igris';
+
+export interface SceneApi {
+  /** Which actor is under this point of the page (CSS px), if any: a ray through the scene, against their bodies. */
+  hitTest(clientX: number, clientY: number): Actor | null;
+}
+
+/** Whether an object and all it hangs from are visible. */
+function shown(o: THREE.Object3D): boolean {
+  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false;
+  return true;
+}
+
+/** Puts the scene's API where the page can reach it (inside the Canvas, where the renderer's state is). */
+function SceneBridge({ api }: { api: MutableRefObject<SceneApi | null> }) {
+  const { scene, camera, gl } = useThree();
+  useEffect(() => {
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const candidates: THREE.Object3D[] = [];
+    api.current = {
+      hitTest(clientX, clientY) {
+        const rect = gl.domElement.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+        raycaster.setFromCamera(ndc, camera);
+        candidates.length = 0;
+        scene.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh && o.userData.actor && shown(o)) candidates.push(o);
+        });
+        const hit = raycaster.intersectObjects(candidates, false)[0];
+        return hit ? (hit.object.userData.actor as Actor) : null;
+      },
+    };
+    return () => {
+      api.current = null;
+    };
+  }, [api, scene, camera, gl]);
+  return null;
+}
 
 /**
  * Full-bleed WebGL backdrop for the hero: a storm sky, Kamish's approach and landing behind
@@ -106,6 +154,9 @@ export default function DragonScene({
   charging = false,
   system = false,
   onSystemOpened,
+  igrisTarget,
+  onIgrisStood,
+  sceneApi,
 }: DragonSceneProps) {
   const director = useMemo(() => {
     const d = createDirector();
@@ -215,6 +266,7 @@ export default function DragonScene({
         style={{ pointerEvents: 'none' }}
       >
         <PerformanceMonitor onDecline={() => setHighQuality(false)} />
+        {sceneApi && <SceneBridge api={sceneApi} />}
         <Suspense fallback={null}>
           <Atmosphere director={director} reducedMotion={reducedMotion} />
           <Sky director={director} />
@@ -262,7 +314,16 @@ export default function DragonScene({
             <Suspense fallback={null}>
               <group visible={!actorsHidden}>
                 <ShadowReach director={director} stage={stage} baseCamera={baseCamera} reducedMotion={reducedMotion} />
-                <Igris director={director} stage={stage} layout={layout} baseCamera={baseCamera} reducedMotion={reducedMotion} />
+                <Igris
+                  director={director}
+                  stage={stage}
+                  layout={layout}
+                  baseCamera={baseCamera}
+                  reducedMotion={reducedMotion}
+                  highQuality={highQuality && !isNarrow}
+                  target={igrisTarget}
+                  onStood={onIgrisStood}
+                />
               </group>
             </Suspense>
           )}
