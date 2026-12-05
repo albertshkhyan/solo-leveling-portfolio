@@ -215,15 +215,49 @@ the page keeps him kneeling once the video has played, and where he rises when t
 the summon instead (the timings are the same frames, `IGRIS_RISE` in `choreography.ts`). Bump `?v=`
 in `SUMMON_VIDEO` (`src/app/components/summonVideo.ts`) after a new render.
 
-## More shadows
+## More shadows: the army's cards
 
-Two further generations were tried for the army, "Voidborne Archmage" and "Voidwing Sovereign": raw
-exports, one mesh each of 1.4M and 1.7M triangles (50 and 61 MB) with base colour, normal and
-roughness maps and no rig, so they are not on the page. To add one: build it as `igris.py` does
-(weld, ink, reduce, stand on the origin), find its regions with `probe`, write its `BONES` and
-poses, and pack it. On the page, the shadow materials, the aura hull, the wisps and the contact
-shadow (`Igris.tsx`, `ShadowAura.tsx`) are what a second shadow would reuse; the scene's hit test
-(`DragonScene.tsx`) finds any mesh tagged `userData.actor`.
+`shadow.py` builds the rest of the shadow army from further Meshy AI generations (see
+`ATTRIBUTIONS.md`), one entry of `SHADOWS` each. It takes Igris's steps (weld, drop crumbs, ink the
+creases, stand between the soles, scale), then renders from the full-resolution mesh:
+
+- **The Skills card's picture**: straight on through a long lens, his feet (or his robe's lowest
+  tendril) on the bottom edge, the pool's surface on the card; transparent. The log warns if he is
+  wider than `CARD_MAX_ASPECT`, past which the card's box shrinks him to fit its width rather than
+  its height. The look is the cards' painted one in the site's cel manner: the texture darkened to
+  near black with a hard step to a deep violet shadow (`body`, `shade`), its lightest parts glowing
+  (`lift`, `bright`, by bands of the texture's linear luminance), the armour's sharp edges drawn as
+  lines of light (`edge`, from `RIDGE`), and a thin rim. A second render of the glowing parts alone
+  is blurred at `BLOOM_PX` and screened over the first (screened, not added: what is already bright,
+  a mask or a collar of skulls, keeps its detail rather than burning to white), so the light also
+  spills past his outline as a soft halo in the picture's alpha.
+- **His portrait** for the System's window, square, bloomed the same way.
+- **The model for the live scene**: reduced to `faces`, base colour only (1024² WebP), no wind yet.
+  It is not on the page until the shadows stand there live.
+
+```bash
+blender -b --factory-startup --python scripts/blender/shadow.py -- NAME path/to/generation.glb OUT_DIR [review]
+cwebp -q 82 -alpha_q 100 -exact OUT_DIR/NAME-card.png -o src/assets/soldier-N.webp
+cwebp -q 82 -alpha_q 100 -exact OUT_DIR/NAME-portrait.png -o OUT_DIR/NAME-portrait.webp
+node scripts/models/pack-glb.mjs OUT_DIR/NAME.glb OUT_DIR/NAME-packed.glb
+```
+
+`OUT_DIR/NAME-card-raw.png` and `NAME-card-glow.png` are the two renders the card is bloomed from,
+for judging the look. Where he stands: the log names each foot it found, and the point between the
+soles is midway between them, so one heel standing higher does not pull it to one side. A shadow
+who floats (`'ground': 'hem'`) has no soles: his point is under the middle of his whole figure
+across, and of his robe's lower part front to back, at his lowest.
+
+| Shadow | Generation | Card | State |
+|---|---|---|---|
+| `sovereign` | "Voidwing Sovereign" (1.65M triangles, 61 MB) | 1, Frontend Engineering | card and portrait done; one heel stands 4 cm higher |
+| `archmage` | "Voidborne Archmage" (1.37M triangles, 50 MB) | 5, Performance & Scalability | card and portrait done; floats |
+| `beru` | "Abyssal Frost Monarch" (1.13M triangles, 43 MB) | 6, AI Engineering | card and portrait done; the card is a draft (development builds only) until its content is written |
+
+To bring one into the live scene: find its regions with `igris_kneel.py`'s `probe`, write its
+`BONES` and poses, and write its wind's weights. On the page, the shadow materials, the aura hull,
+the wisps and the contact shadow (`Igris.tsx`, `ShadowAura.tsx`) are what a second shadow would
+reuse; the scene's hit test (`DragonScene.tsx`) finds any mesh tagged `userData.actor`.
 
 ## Previous character (no longer shipped)
 

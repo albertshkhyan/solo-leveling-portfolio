@@ -4,8 +4,9 @@ import soldier2 from '@/assets/soldier-2.webp';
 import soldier3 from '@/assets/soldier-3.webp';
 import soldier4 from '@/assets/soldier-4.webp';
 import soldier5 from '@/assets/soldier-5.webp';
+import soldier6 from '@/assets/soldier-6.webp';
 
-export const shadowArmy: ShadowSoldier[] = [
+const soldiers: ShadowSoldier[] = [
   {
     id: 1,
     image: soldier1,
@@ -242,4 +243,27 @@ export const shadowArmy: ShadowSoldier[] = [
     ],
     cta: { github: '#', demo: '#' },
   },
+  {
+    // Beru, the ant king (scripts/blender/shadow.py). His picture is done; the card's content (the
+    // skills, metrics, projects and tooling, as the cards above have) is the author's to write.
+    // Until it is, he is a draft: on the page in development builds only, and his card does not open.
+    id: 6,
+    image: soldier6,
+    name: 'AI Engineering',
+    title: 'Content to come',
+    subtitle: '',
+    description: 'Draft: the skills, metrics and projects for this card are still to be written.',
+    color: '#38BDF8',
+    accentColor: '#6366F1',
+    expertise: [],
+    metrics: [],
+    skills: [],
+    achievements: [],
+    tooling: [],
+    cta: {},
+    draft: true,
+  },
 ];
+
+/** The army on the page: a draft soldier (his content still to be written) only in development builds. */
+export const shadowArmy = soldiers.filter((s) => !s.draft || import.meta.env.DEV);
