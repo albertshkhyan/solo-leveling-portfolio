@@ -45,6 +45,8 @@ export interface ShadowSoldier {
   achievements: Achievement[];
   tooling: { category: string; tools: string[] }[];
   cta: { github?: string; demo?: string; portfolio?: string };
+  /** Content still to be written: shown in development builds only, and its card does not open. */
+  draft?: boolean;
 }
 
 export interface CareerRole {

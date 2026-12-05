@@ -37,6 +37,10 @@ const ARMY = {
 } as const;
 const RISEN_AT = ARMY.riseAt + ARMY.riseS;
 
+/** Columns on a wide screen: one row of five, or two rows of three. */
+const WIDE_COLUMNS: Record<number, string> = { 5: 'lg:grid-cols-5', 6: 'lg:grid-cols-3' };
+const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+
 /** Shadow over the part of him nearest the pool's surface, fading out upward. */
 const BAND_MASK = 'linear-gradient(to top, #000 0%, #000 10%, transparent 38%)';
 /** The line of light: a few pixels right at the surface, softening upward. */
@@ -120,7 +124,7 @@ function SoldierCard({ soldier, selected, onSelect, claimDelay, onRisen, reduced
 
   return (
     <motion.div
-      className="group relative cursor-pointer"
+      className={`group relative ${soldier.draft ? 'cursor-default' : 'cursor-pointer'}`}
       initial={from({ opacity: 0, y: 30 })}
       animate={play({ opacity: 1, y: 0 }, 0, { duration: ARMY.cardS, ease: 'easeOut' })}
       viewport={{ once: true, amount: 0.35 }}
@@ -391,18 +395,20 @@ export function SkillsSection() {
               </span>
             </motion.h2>
             <p className="text-[20px] text-[#9BA6B2] max-w-2xl mx-auto">
-              Five elite warriors summoned to conquer any technical challenge
+              {COUNT_WORDS[shadowArmy.length] ?? shadowArmy.length} elite warriors summoned to conquer any technical challenge
             </p>
           </motion.div>
 
           {/* Shadow Army Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
+          <div className={`grid grid-cols-1 md:grid-cols-2 ${WIDE_COLUMNS[shadowArmy.length] ?? 'lg:grid-cols-3'} gap-6`}>
             {shadowArmy.map((soldier) => (
               <SoldierCard
                 key={soldier.id}
                 soldier={soldier}
                 selected={selectedSoldier === soldier.id}
-                onSelect={() => setSelectedSoldier(soldier.id)}
+                onSelect={() => {
+                  if (!soldier.draft) setSelectedSoldier(soldier.id);
+                }}
                 claimDelay={claimDelay}
                 onRisen={onRisen}
                 reducedMotion={reducedMotion}
