@@ -303,7 +303,7 @@ function markdown(r) {
     '',
     `and bump \`?v=\` in \`${slot.url}\` (\`src/app/components/dragon/Igris.tsx\`).`,
     r.pose === 'kneel'
-      ? 'He rises kneeling in the summon video too: copy the eyes into `IGRIS_EYES` in `scripts/blender/summon.py` (Blender axes: x, -z, y) and re-render the video (scripts/blender/README.md), or the video and the live scene will differ. `HERO.igris.contact.kneel` sizes his ground shadow.'
+      ? 'He rises kneeling. Copy the eyes into `IGRIS_EYES` in `scripts/blender/summon.py` too (Blender axes: x, -z, y), for renders of the summon scene. `HERO.igris.contact.kneel` sizes his ground shadow.'
       : 'If he is much taller or shorter than the current model, `HERO.igris.place.scale` and the click box (`HIT_BOX` in Igris.tsx) may need adjusting.',
     '',
     `Validate the pair once both slots are filled: \`node scripts/models/validate-figure.mjs public/models/igris-kneel.glb --pose kneel --pair public/models/igris.glb\`.`,

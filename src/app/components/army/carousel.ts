@@ -21,10 +21,13 @@ export const CAROUSEL = {
    */
   height: [1.35, 0.9],
   /**
-   * How wide at most (share of the screen's width): the one in front, then its neighbours. Generous:
-   * wings and weapons may reach past the screen's edge, but a very wide figure does not fill it.
+   * How wide at most (share of the screen's width): the one in front, then its neighbours. The one in
+   * front is sized by its height alone: the widest of them (the Warlord's shield and mace) is under
+   * twice a tall phone's width, so its wings and weapons pass the screen's edges rather than shrink
+   * it down behind him. A neighbour is kept narrower, so a wide one does not reach in behind the one
+   * in front.
    */
-  width: [1.15, 0.7],
+  width: [2, 0.7],
   /** Drawn out to this many places from the front: past it a summon is off the screen, even at its widest. */
   reach: 1.85,
   /** A drag of this share of a step, or a flick this fast (CSS px per ms), moves on by one. */

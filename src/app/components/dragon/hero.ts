@@ -202,9 +202,11 @@ export const HERO = {
   },
 
   /**
-   * The character: the 3D model public/models/jinwoo.glb (built by scripts/blender/wanderer.py), drawn
+   * The character: the 3D model public/models/jinwoo-rig.glb (the standing model of
+   * scripts/blender/wanderer.py and stand_pose.py, rigged with its clips by rig_character.py), drawn
    * where his image sits in the page. He is cel shaded in his own colours with a light fixed to the
-   * camera, so the scene's red lights do not stain him.
+   * camera, so the scene's red lights do not stain him. His clips and their timing: RIG in
+   * choreography.ts.
    */
   character: {
     /** The poster image's window in the model's own plane (metres from the point between his feet).
@@ -227,77 +229,74 @@ export const HERO = {
     /** Ink line: thickness as a fraction of his height (0 = no outline), and its colour. */
     outline: 0.0016,
     outlineColor: '#04050b',
-    /** His skeleton's clips: seconds to blend from the idle loop into ARISE on summon, and back out. */
-    ariseBlendIn: 0.18,
-    ariseBlendOut: 0.6,
     /**
-     * The ARISE gesture of the still model: a second model of him in the summoning pose, arm out
-     * (public/models/jinwoo-arise.glb, built by scripts/blender/pose.py), which a sweep of shadow
-     * changes him into at the word (ARISE_POSE in choreography.ts). He keeps the pose until he is
-     * clicked, which calls up the System (`system` below).
-     */
-    arise: {
-      /**
-       * The band of shadow around the sweep (metres): over it the standing model dissolves away, in
-       * a dither, as the pose dissolves in beneath, that much ahead of it (`margin`) so no pixel is
-       * left with neither. How ragged the sweep's edge is (metres), and the glow of the line of
-       * light at its middle.
-       */
-      band: 0.5,
-      margin: 0.08,
-      ragged: 0.1,
-      edgeGlow: 2.5,
-      /** Where the pose's eyes are (its EYES line), as `eyes` below: the lights move there with the sweep. */
-      eyes: {
-        left: [-0.1, 1.76, 0.305] as [number, number, number],
-        right: [-0.188, 1.75, 0.273] as [number, number, number],
-      },
-      /**
-       * The motes of shadow the sweep sheds as it passes (Motes.tsx): how many a second, how long
-       * each lives (s), its size (metres) and its colours, bright when it leaves him and dark as it
-       * fades, and how far it rises (m/s) and drifts.
-       */
-      motes: {
-        rate: 420,
-        life: 1.1,
-        size: 0.028,
-        bright: '#9d7bff',
-        dark: '#120a2a',
-        rise: [0.2, 0.7] as [number, number],
-        drift: 0.18,
-      },
-    },
-    /**
-     * The System (the status window of the story): a third model of him holding his phone out
-     * (public/models/jinwoo-system.glb, built by scripts/blender/pose.py, `system`), which the sweep
-     * changes him into when he is clicked after ARISE (SYSTEM_POSE in choreography.ts). The phone's
-     * screen is drawn by the website (systemScreen.ts, from src/data/systemStatus.ts) over the model's.
+     * The System (the status window of the story), called up by a click on him after ARISE
+     * (SYSTEM_OPEN in choreography.ts): he turns his hand over, palm up, the shadow's energy gathers
+     * at his palm (PalmEnergy.tsx), and the page materialises the System's profile window beside it
+     * (SystemProfileWindow.tsx, from src/data/systemStatus.ts).
      */
     system: {
-      /** Where this pose's eyes are (its EYES line). */
-      eyes: {
-        left: [-0.008, 1.745, 0.293] as [number, number, number],
-        right: [-0.081, 1.748, 0.315] as [number, number, number],
+      /**
+       * His palm (metres from between his feet: x to his left, y up, z toward the viewer) and the way
+       * it faces, in his rest pose, on his left hand's bone, which carries them into every pose:
+       * printed by rig_character.py as PALM (copy it here when the model changes). In the System's
+       * pose the palm faces up, in front of his chest.
+       */
+      palm: [0.0774, 0.9111, 0.2433] as [number, number, number],
+      facing: [-0.6653, -0.5417, 0.5138] as [number, number, number],
+      /** How far around the point between his eyes (`eyes`, on his head's bone) the window keeps clear: his face (metres). */
+      face: 0.16,
+      /**
+       * The energy (PalmEnergy.tsx): how far out its motes start (metres) and the swirl they gather
+       * into, how many and how big, its two rings (radii, metres), its core (across, metres, once
+       * gathered), its colours, and how brightly it glows (over the bloom's threshold). About as big
+       * as his hand.
+       */
+      energy: {
+        reach: 0.36,
+        swirl: 0.055,
+        motes: 170,
+        size: 0.02,
+        rings: [0.06, 0.088] as [number, number],
+        core: 0.075,
+        cyan: '#00E0FF',
+        blue: '#3BA4FF',
+        violet: '#9d7bff',
+        glow: 1.8,
       },
       /**
-       * The phone's screen on the model (its SCREEN line: metres from between his feet, x to his
-       * left, y up, z toward the viewer): its centre, its axes, its size with the bezel, how much
-       * of that the drawn screen leaves (`inset`, a share of each side) and how far it floats above
-       * the model's own (`lift`, metres), and how much the cyan of the window glows (blooms).
+       * The window on the screen (systemDom.ts, placeSystemWindow): beside the palm (toward the middle
+       * of the screen) or above it, this far from it (CSS px) and this far off his face, kept this far
+       * inside the screen's edges and below the navigation bar.
        */
-      screen: {
-        center: [0.2331, 1.3263, 0.8435] as [number, number, number],
-        up: [0.1179, 0.9752, 0.1875] as [number, number, number],
-        right: [0.993, -0.1163, -0.0198] as [number, number, number],
-        width: 0.467,
-        height: 0.676,
-        inset: 0.055,
-        lift: 0.006,
-        glow: 1.6,
-      },
+      window: { prefer: 'beside' as 'beside' | 'above', gap: 36, faceGap: 16, margin: 12, top: 76 },
     },
     /**
-     * The wind in his coat and hair (the models' COLOR_0 alpha says how far each vertex goes): a
+     * The burst from his open hand at ARISE (AriseBurst.tsx; its timing and sizes, ARISE_BURST in
+     * choreography.ts): the summon's shock rings, flash and sparks (scripts/blender/summon.py), live.
+     * Drawn additively, brightest over the bloom's threshold.
+     */
+    burst: {
+      /** The two rings' colours (the first orange, the second red), each ring's half-thickness as a
+       *  share of its radius (the summon's tori: 0.004 and 0.009 round 0.12), and their brightness. */
+      ringColors: ['#ff8a3d', '#ff3b1f'] as [string, string],
+      ringWidths: [0.035, 0.075] as [number, number],
+      ringGlow: 2.2,
+      /** Degrees the rings are turned off square to the camera, so they read as rings, not discs. */
+      ringTiltDeg: 28,
+      /** The flash in the palm: its radius (metres), colour and brightness. */
+      flashRadius: 0.14,
+      flashColor: '#ffb06a',
+      flashGlow: 2.4,
+      /** The sparks: how many (fewer on narrow screens), how big across (metres), their colour and brightness. */
+      sparks: 300,
+      sparksNarrow: 160,
+      sparkSize: [0.012, 0.026] as [number, number],
+      sparkColor: '#ff9a4a',
+      sparkGlow: 2.6,
+    },
+    /**
+     * The wind in his coat and hair (the model's COLOR_0 alpha says how far each vertex goes): a
      * steady breeze, and the gusts of the dragon's wings and of the power he gathers (metres).
      */
     wind: {
@@ -329,9 +328,8 @@ export const HERO = {
    * Igris, the shadow knight who rises out of a pool of shadow at ARISE, kneeling (the model
    * public/models/igris-kneel.glb, scripts/blender/igris_kneel.py), and stands (public/models/igris.glb,
    * scripts/blender/igris.py) when his master calls up the System: a sweep of shadow changes one
-   * model into the other (IGRIS_STAND in choreography.ts). He rises in the pre-rendered summon
-   * video too (scripts/blender/summon.py) and is kneeling where it leaves him once it has played;
-   * when the live scene plays the summon instead, he rises here, on the same beats (IGRIS_RISE).
+   * model into the other (IGRIS_STAND in choreography.ts). He rises at the summon, where the summon
+   * scene (scripts/blender/summon.py) puts him, on the beats it was authored to (IGRIS_RISE).
    * Cel shaded like the character, in a shadow's colours, in an aura of shadow flame.
    */
   igris: {
@@ -387,8 +385,8 @@ export const HERO = {
     /**
      * The kneeling model: he rises in it and keeps it until the System is called. Where its eyes
      * are (igris_kneel.py's EYES line, as `eyes` above), and the sweep of shadow that changes it into
-     * the standing model, as the character's (HERO.character.arise): its band (metres), the margin
-     * the next model keeps ahead of it, how ragged its edge is, and the glow of its line of light.
+     * the standing model (SWEEP_GLSL): its band (metres), the margin the next model keeps ahead of it,
+     * how ragged its edge is, and the glow of its line of light.
      */
     kneel: {
       /** Whether his eyes glow while he kneels (off: they light as the sweep stands him up). */
@@ -496,7 +494,7 @@ export const HERO = {
    * from where the dragon lands, in units of its model's size (`Stage.dragonScale`): x to the
    * right, `back` away from the camera, `up` above the ground. Each model's largest dimension is 1,
    * so `scale` is its width in those units ([x, y, z] to squash one). Everything sits behind the
-   * dragon, so the summon video (rendered on a transparent background) plays over it unchanged.
+   * dragon.
    * Only where the dragon is shown, and only once the character is drawn.
    */
   env: {
@@ -549,23 +547,23 @@ export const HERO = {
     /** Lightning: how much a strike lights each piece's faces toward it, and its edges. */
     flash: 0.9,
     rim: 0.35,
-    /** The ground: one floor tile's size (world units), and the glow of the embers painted in it. */
+    /**
+     * The ground: the floor tile as it is, grey stone pavers and rocks lit by the scene, with the
+     * ember cracks painted in it glowing their own orange, cooling to the shadows' blue as the army
+     * rises. `tile` is one tile's size (world units): the camera is barely above the ground, and
+     * smaller tiles shrink the pavers past reading and line the cracks up in rows of dots.
+     */
     floor: {
       url: 'textures/env/floor.webp',
-      tile: 4,
-      color: '#3a4466',
-      /** The cracks painted in the tile glow this colour, this strongly (above ~1 they bloom). */
-      glow: 1.6,
-      glowColor: '#2fb0ff',
+      tile: 12,
+      /** The tile's stone is dark (about 17% grey): lifted this much so it reads under the night's lights. */
+      lift: 3,
+      /** Until the tile has loaded the ground is plain stone of its average colour. */
+      plain: '#2d2b2a',
+      /** How strongly the cracks glow: short of the bloom, which only the touchdown's extra glow reaches. */
+      glow: 3,
       /** Extra glow at the touchdown, fading with its shock. */
       impactGlow: 2.5,
-      /**
-       * Wet stone: puddles scattered over the floor (a noise pattern in world metres). `coverage`
-       * 0..1 how much of the floor is wet, `scale` puddles per metre, `gloss` their roughness (low =
-       * sharp highlights from the rim lights), `sheen` the sky caught at a grazing angle, and
-       * `crackGlow` how much of the cracks' glow the puddles pick up.
-       */
-      wet: { coverage: 0.45, scale: 0.35, gloss: 0.18, sheen: 0.55, sheenColor: '#2b4cb8', crackGlow: 0.8 },
     },
     /**
      * Dark rocks framing the bottom corners in front of everything, with glowing crystals among them.
@@ -598,8 +596,35 @@ export const HERO = {
       /** Seconds per slow pulse of the crystals' light. */
       pulseS: 5,
     },
-    /** After the summon (the sky gone indigo): a moon high in the sky and a far keep on the horizon. */
-    moon: { url: 'textures/env/moon.webp', x: -9, back: 60, up: 33, size: 4.5, color: '#9fb4f0' },
+    /**
+     * After the summon (the sky gone indigo): a full moon in the open sky at the upper left, above
+     * the dragon's left wing and below the menu, and a far keep on the horizon (below).
+     * The moon is drawn in the sky itself (Sky.tsx), behind its clouds: they drift across it, catch
+     * its light at their thin edges, and thin out round it as it comes out.
+     */
+    moon: {
+      url: 'textures/env/moon.webp',
+      /** Its centre on the screen, as the foreground's (-1..1 across and up the canvas), and its
+       *  diameter in degrees (of the camera's 38° height: 7 is about a fifth of the screen's height). */
+      x: -0.56,
+      y: 0.5,
+      sizeDeg: 7,
+      /** Its face, from the darkest seas to the brightest highlands, and their brightness (linear:
+       *  past ~1 blooms, so only the brightest rays glow). */
+      dark: '#3a4778',
+      light: '#eef2ff',
+      brightness: 1.15,
+      /** Its light, in this colour: in the sky round it, a tight glow at its edge and a wide one
+       *  ([strength, reach in moon radii from its edge] each); and on the clouds near it and over
+       *  it ([strength, reach]): their thin edges catch it, and show sharp against it. */
+      halo: '#7d99ff',
+      glow: [0.3, 0.22, 0.08, 2.4] as [number, number, number, number],
+      lining: [0.6, 1.3] as [number, number],
+      /** The clouds thin out round it as it comes out (0 = not at all, leaving it veiled; 0.3 clears
+       *  it), within about this many moon radii of its edge. */
+      clear: 0.15,
+      clearReach: 1.6,
+    },
     /** Under the left wing, where the horizon shows between its edge and the ridge. */
     keep: { url: 'textures/env/keep.webp', x: -8, back: 22, up: -0.15, size: 3, color: '#0b1026' },
   },

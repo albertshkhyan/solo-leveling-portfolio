@@ -427,8 +427,6 @@ interface IgrisProps {
   target?: RefObject<HTMLElement>;
   /** Called once he has stood up (the sweep is done) and can be clicked. */
   onStood?: () => void;
-  /** Hidden while the summon video plays him: not to be picked then. */
-  actorsHidden?: boolean;
 }
 
 /** His place in the shadow army (army/summons.ts): the Backend & APIs card. */
@@ -441,10 +439,10 @@ const ARMY_SLOT = 3;
  * is standing, and he stands guard from then on, breathing, swaying a little, turning toward the
  * pointer, his eyes answering the lightning, in an aura of shadow flame (ShadowAura.tsx).
  *
- * He is placed where the summon video leaves him (HERO.igris.place: his feet in the character's
- * plane), then pushed back along the camera's ray to his own depth and scaled to match, so the
- * character hides his sword and cape. Where that would put him over the text column (narrower
- * screens, where the video is not played), he moves in behind the character instead. On phones he
+ * He is placed where the summon scene puts him (HERO.igris.place, printed by scripts/blender/summon.py:
+ * his feet in the character's plane), then pushed back along the camera's ray to his own depth and
+ * scaled to match, so the character hides his sword and cape. Where that would put him over the text
+ * column (narrower screens), he moves in behind the character instead. On phones he
  * stands in the army's row behind the character (army/carousel.ts; ShadowArmy places him there,
  * director.igrisCarousel), and rises standing. He is not drawn until summoned (director.igrisAt);
  * before that, only his pool shows, dimly, while Summon is charged (director.charge).
@@ -452,7 +450,7 @@ const ARMY_SLOT = 3;
  * His poses are two models (no skeleton; see IGRIS_MODEL_URL). If the kneeling one is not in by
  * the time the rise starts (or failed to load), he rises standing instead, and the stand is skipped.
  */
-export function Igris({ director, stage, layout, baseCamera, reducedMotion, highQuality = true, target, onStood, actorsHidden = false }: IgrisProps) {
+export function Igris({ director, stage, layout, baseCamera, reducedMotion, highQuality = true, target, onStood }: IgrisProps) {
   const root = useRef<THREE.Group>(null);
   const figure = useRef<THREE.Group>(null);
   const kneelGroup = useRef<THREE.Group>(null);
@@ -483,8 +481,6 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion, high
   const box = useRef<TargetBox>({ left: 0, top: 0, width: 0, height: 0, shown: false });
   const onStoodRef = useRef(onStood);
   onStoodRef.current = onStood;
-  const actorsHiddenRef = useRef(actorsHidden);
-  actorsHiddenRef.current = actorsHidden;
   // How far the pointer's highlight is on him (eased).
   const focus = useRef(0);
 
@@ -576,7 +572,7 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion, high
     const H = space.height;
 
     // He is placed even before he is summoned: his master's shadow reaches to where he will rise.
-    // Where the summon video leaves him: his feet seen in the character's plane...
+    // Where the summon scene puts him (summon.py's IGRIS line): his feet seen in the character's plane...
     const P = I.place;
     fitPosterFrame(s, baseCamera, frame);
     const ndcX = (x: number, y: number) =>
@@ -620,16 +616,9 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion, high
     let t = at === null ? -10 : director.time - at;
     if (reducedMotion) t = t >= IGRIS_RISE.rise[0] ? Infinity : -1;
     // He rises kneeling if that model is in by then; else standing (and the stand below is skipped).
-    // After the video (which showed him kneeling) he waits for that model instead, unless it failed.
+    // In the row he rises standing: kneeling, the character would hide him.
     if (riseWith.current === null && t >= IGRIS_RISE.rise[0] - 0.05) {
-      // In the row he rises standing: kneeling, the character would hide him.
-      if (inRow) riseWith.current = 'stand';
-      else if (kneelReady.current && !kneelFailed) riseWith.current = 'kneel';
-      else if (kneelFailed || Number.isFinite(at)) riseWith.current = 'stand';
-      else {
-        g.visible = false;
-        return;
-      }
+      riseWith.current = !inRow && kneelReady.current && !kneelFailed ? 'kneel' : 'stand';
     }
     const kneeling = riseWith.current === 'kneel';
     const r = igrisRise(t);
@@ -674,11 +663,11 @@ export function Igris({ director, stage, layout, baseCamera, reducedMotion, high
       onStoodRef.current?.();
     }
     director.igrisStand = standMix;
-    director.igrisShown = !actorsHiddenRef.current && t >= IGRIS_RISE.rise[1];
+    director.igrisShown = t >= IGRIS_RISE.rise[1];
     // Under the pointer (he is the army's Backend & APIs): his edge light and his aura brighten.
     focus.current = THREE.MathUtils.damp(focus.current, director.armyFocus === ARMY_SLOT ? 1 : 0, 10, dt);
 
-    // The guardian's idle, once he stands: breath, sway, the pointer; the glance toward the phone.
+    // The guardian's idle, once he stands: breath, sway, the pointer; the glance toward the System's window.
     const idle = guardianIdle(director.time, IDLE.breathS);
     const life = reducedMotion ? 0 : stood;
     const follow = inRow ? 0 : THREE.MathUtils.clamp(director.pointer.x - ndcX(x, P.y + H * P.scale * 0.5), -1, 1) * THREE.MathUtils.degToRad(IDLE.followDeg);

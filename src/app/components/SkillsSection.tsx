@@ -10,7 +10,7 @@ import {
 import { lazy, Suspense, useCallback, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
 import { SkillModal } from './SkillModal';
-import { sparesData } from './summonVideo';
+import { sparesData } from './sparesData';
 import { shadowArmy } from '@/data/shadowArmy';
 import citadelImage from '@/assets/env/citadel.webp';
 import crystalsImage from '@/assets/env/crystals.webp';

@@ -12,7 +12,7 @@ import { CEL_GLSL } from '../dragon/cel';
  * floor never hides them and whatever stands on the floor in front of them still does.
  */
 
-/** A circle's plane reaches this far (its rim is at 1): the glow on the wet ground around it. */
+/** A circle's plane reaches this far (its rim is at 1): the glow on the ground around it. */
 export const HALO = 1.6;
 
 /** Where `world` is under the floor (y < uFloorY), the floor's depth there, as clip z for `clip`. */
@@ -58,7 +58,7 @@ void main() {
 /**
  * The circle: concentric rings, a ring of runes and a seven-pointed star turning against each other,
  * ticks on the inner ring, the skill's symbol inside it; a dark pool under it all (its alpha darkens
- * the ground) and the glow it casts on the wet ground around it. Light is added (its colour), the
+ * the ground) and the glow it casts on the ground around it. Light is added (its colour), the
  * pool darkens (its alpha): blending One, OneMinusSrcAlpha. Once its summon has risen it burns down
  * (settle) to a smaller pool of shadow with a faint rim, which brightens under the pointer.
  */
@@ -146,7 +146,7 @@ void main() {
   vec3 tint = vTint.rgb;
   vec3 col = tint * pattern * light * 1.5;
   col += mix(tint, vec3(1.0), 0.55) * symbol * light * (1.0 - settle) * 1.25;
-  // A wash of light inside it, and its glow on the wet ground around it.
+  // A wash of light inside it, and its glow on the ground around it.
   col += tint * (1.0 - smoothstep(0.0, 0.95, r)) * light * 0.1 * (1.0 - settle);
   float halo = (1.0 - smoothstep(0.75, ${HALO.toFixed(2)}, r)) * smoothstep(0.55, 0.95, r);
   col += tint * halo * light * (0.16 + 0.35 * flare) * (1.0 - 0.7 * settle);

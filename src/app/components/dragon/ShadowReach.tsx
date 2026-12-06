@@ -51,7 +51,7 @@ interface ShadowReachProps {
  * The character's shadow reaching along the ground to where Igris will rise (IGRIS_RISE.reach),
  * just before his pool opens there: the shadow is his master's. It lies in the character's plane,
  * from the point between his feet toward Igris's (director.igrisFeet), and fades as the pool
- * closes. Only when Igris rises here: after the summon video he is already standing.
+ * closes.
  */
 export function ShadowReach({ director, stage, baseCamera, reducedMotion }: ShadowReachProps) {
   const group = useRef<THREE.Group>(null);
@@ -94,7 +94,7 @@ export function ShadowReach({ director, stage, baseCamera, reducedMotion }: Shad
     const s = stage.current;
     if (!g || !m) return;
     const at = director.igrisAt;
-    const t = s && at !== null && Number.isFinite(at) && !reducedMotion ? director.time - at : -1;
+    const t = s && at !== null && !reducedMotion ? director.time - at : -1;
     const [r0, r1] = IGRIS_RISE.reach;
     const [c0, c1] = IGRIS_RISE.poolClose;
     const reach = smoothstep(r0, r1, t);

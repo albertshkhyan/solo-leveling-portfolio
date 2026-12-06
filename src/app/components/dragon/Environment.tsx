@@ -269,14 +269,15 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-/** A picture standing upright in the world, turned to the camera: the moon and the far keep. */
+/** A picture standing upright in the world, turned to the camera: the far keep. (The moon is drawn
+ *  in the sky: Sky.tsx.) */
 function Billboard({
   spec,
   silhouette,
   director,
   stage,
 }: {
-  spec: (typeof ENV)['moon'] | (typeof ENV)['keep'];
+  spec: (typeof ENV)['keep'];
   silhouette: boolean;
   director: Director;
   stage: StageRef;
@@ -329,7 +330,8 @@ function Billboard({
 
 /**
  * The world behind the dragon: ruins at its back, a long ridge on the horizon, rocks drifting in
- * the storm, and after the summon, a moon and a far keep. Everything is behind the dragon.
+ * the storm, and after the summon, a far keep (and the moon, drawn in the sky). Everything is
+ * behind the dragon.
  */
 export function Environment({ director, stage }: { director: Director; stage: StageRef }) {
   return (
@@ -340,9 +342,6 @@ export function Environment({ director, stage }: { director: Director; stage: St
           <Piece spec={spec} director={director} stage={stage} />
         </Suspense>
       ))}
-      <Suspense fallback={null}>
-        <Billboard spec={ENV.moon} silhouette={false} director={director} stage={stage} />
-      </Suspense>
       <Suspense fallback={null}>
         <Billboard spec={ENV.keep} silhouette director={director} stage={stage} />
       </Suspense>

@@ -5,10 +5,10 @@ import { systemProfiles, type SystemProfile, type SystemProfileId } from '@/data
 import { useModalA11y } from '@/hooks/useModalA11y';
 
 /**
- * The System's status window, on the page: the hero's profile and his shadow knight's, in the look
- * of the window on his phone (systemScreen.ts: cyan frame, corner marks, a scanline, bars that fill
- * and numbers that count up). Opened by a click on Igris once he stands (HeroSection); the tabs
- * change one profile into the other with a holographic wipe.
+ * The System's status window, on the page: the hero's profile and his shadow knight's, in the
+ * System's look (cyan frame, corner marks, a scanline, bars that fill and numbers that count up).
+ * Opened by a click on Igris once he stands, or from the hero's profile window (View Details:
+ * SystemProfileWindow); the tabs change one profile into the other with a holographic wipe.
  */
 
 const CYAN = '#00E0FF';
@@ -207,7 +207,7 @@ function Counter({ to, delay, reduced }: { to: number; delay: number; reduced: b
 }
 
 /** The picture, in a cyan frame: cropped to its square on a canvas where it is not one already. */
-function Portrait({ portrait }: { portrait: SystemProfile['portrait'] }) {
+export function Portrait({ portrait }: { portrait: SystemProfile['portrait'] }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { src, alt, crop } = portrait;
   useEffect(() => {

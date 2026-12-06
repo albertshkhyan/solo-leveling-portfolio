@@ -2,8 +2,8 @@ import { clamp01, smoothstep } from '../dragon/choreography';
 import type { Emergence, SummonSpec } from './summons';
 
 /**
- * The army's summon, in seconds since it started (director.armyAt: the shout, with the click on the
- * live summon or as the summon video starts playing). The page shows the word ARISE 1 s in.
+ * The army's summon, in seconds since it started (director.armyAt: the shout, at the click). The
+ * page shows the word ARISE 1 s in.
  *
  *   charge    pointed at (held, on a touch screen): the circles appear one by one, faint
  *   0 → 1     clicked: they stay and build toward the word
@@ -12,7 +12,7 @@ import type { Emergence, SummonSpec } from './summons';
  *   after     its circle burns down to a pool of shadow under it; the army stands, and can be picked
  */
 export const ARMY_TIMING = {
-  /** The word ARISE (HeroSection: ARISE_AUDIO_TIMESTAMP_S). */
+  /** The word ARISE: when the shout (assets/audio/arise-solo-leveling.mp3, played at the call) says it. */
   ariseAt: 1,
   /** While charging: circle i starts to show at i × stagger of the charge, and takes `span` of it. */
   revealStagger: 0.07,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INTRO, SETTLED_TIME, introDolly, wingFold, ambientFlash, flapRate, flashEnvelope, flightProgress, impactEnvelope, landingDip, ROAR, roarOpenness, roarTurn, smoothstep, wingWeights, idleMove, flyAway, eyeGlow, fireBreath, IGRIS_RISE, igrisRise, chargeFlicker, ARISE_POSE, arisePose, SYSTEM_POSE, poseSweep, systemPose, IGRIS_STAND, igrisStand, guardianIdle } from './choreography';
+import { INTRO, SETTLED_TIME, introDolly, wingFold, ambientFlash, flapRate, flashEnvelope, flightProgress, impactEnvelope, landingDip, ROAR, roarOpenness, roarTurn, smoothstep, wingWeights, idleMove, flyAway, eyeGlow, fireBreath, IGRIS_RISE, igrisRise, chargeFlicker, RIG, isGesture, nextRigState, rigFlare, type RigState, ARISE_BURST, ariseBurst, SYSTEM_OPEN, poseSweep, systemOpen, IGRIS_STAND, igrisStand, guardianIdle } from './choreography';
 
 describe('dragon choreography', () => {
   it('beats happen in order', () => {
@@ -203,29 +203,121 @@ describe('chargeFlicker', () => {
   });
 });
 
-describe('arisePose', () => {
-  const [u0, u1] = ARISE_POSE.up;
+describe('nextRigState', () => {
+  const states = Object.keys(RIG.clips) as RigState[];
 
-  it('shows none of the pose before the sweep starts', () => {
-    expect(arisePose(-1)).toMatchObject({ sweep: -1, posed: false, flare: 0 });
-    expect(arisePose(u0 - 0.01).posed).toBe(false);
+  it('holds idle until the summon, then plays ARISE into its loop, which it keeps', () => {
+    expect(nextRigState('idle', false, false, false)).toBe('idle');
+    expect(nextRigState('idle', true, false, false)).toBe('toArise');
+    expect(nextRigState('toArise', false, false, false)).toBe('toArise');
+    expect(nextRigState('toArise', false, false, true)).toBe('arise');
+    expect(nextRigState('arise', false, false, true)).toBe('arise');
   });
 
-  it('sweeps up over him to the word, then holds', () => {
-    expect(arisePose(u0).sweep).toBeLessThan(0);
-    const mid = arisePose((u0 + u1) / 2);
-    expect(mid.posed).toBe(true);
-    expect(mid.sweep).toBeGreaterThan(0.2);
-    expect(mid.sweep).toBeLessThan(0.8);
-    const held = arisePose(u1 + 5);
-    expect(held.posed).toBe(true);
-    expect(held.sweep).toBeGreaterThan(1);
-    expect(held.flare).toBe(1);
+  it('turns to the System on the click, holds it while open, and lowers the hand when it closes', () => {
+    expect(nextRigState('arise', false, true, false)).toBe('toSystem');
+    expect(nextRigState('toSystem', false, true, false)).toBe('toSystem');
+    expect(nextRigState('toSystem', false, true, true)).toBe('system');
+    expect(nextRigState('system', false, true, false)).toBe('system');
+    expect(nextRigState('system', false, false, false)).toBe('toIdle');
+    expect(nextRigState('toIdle', false, false, false)).toBe('toIdle');
+    expect(nextRigState('toIdle', false, false, true)).toBe('idle');
   });
 
-  it('flares the eyes with the sweep', () => {
-    expect(arisePose(u0).flare).toBe(0);
-    expect(arisePose(u1).flare).toBe(1);
+  it('goes through ARISE to the System when clicked while idle', () => {
+    expect(nextRigState('idle', false, true, false)).toBe('toArise');
+    expect(nextRigState('toArise', false, true, true)).toBe('toSystem');
+  });
+
+  it('finishes a gesture before following a change of mind', () => {
+    // Closed while the hand turns up: it turns up, then lowers.
+    expect(nextRigState('toSystem', false, false, false)).toBe('toSystem');
+    expect(nextRigState('toSystem', false, false, true)).toBe('toIdle');
+    // Clicked again while the hand lowers: it lowers, then rises.
+    expect(nextRigState('toIdle', false, true, false)).toBe('toIdle');
+    expect(nextRigState('toIdle', false, true, true)).toBe('toArise');
+  });
+
+  it('leaves a gesture only once it is done, whatever is asked meanwhile', () => {
+    for (const state of states.filter(isGesture))
+      for (const ariseDue of [false, true])
+        for (const system of [false, true]) expect(nextRigState(state, ariseDue, system, false)).toBe(state);
+  });
+});
+
+describe('rigFlare', () => {
+  const [u0, u1] = RIG.flareUp;
+  const [d0, d1] = RIG.flareDown;
+
+  it('lights his eyes as the hand thrusts out, at the word', () => {
+    expect(rigFlare('idle', 5)).toBe(0);
+    expect(rigFlare('toArise', 0)).toBe(0);
+    expect(rigFlare('toArise', u0)).toBe(0);
+    expect(rigFlare('toArise', (u0 + u1) / 2)).toBeGreaterThan(0);
+    expect(rigFlare('toArise', u1)).toBe(1);
+    expect(u1).toBeLessThanOrEqual(RIG.apex);
+  });
+
+  it('keeps them lit while the hand is up, and puts them out as it lowers', () => {
+    for (const state of ['arise', 'toSystem', 'system'] as const) expect(rigFlare(state, 0.4)).toBe(1);
+    expect(rigFlare('toIdle', d0)).toBe(1);
+    expect(rigFlare('toIdle', (d0 + d1) / 2)).toBeLessThan(1);
+    expect(rigFlare('toIdle', d1)).toBe(0);
+  });
+
+  it('is continuous where one clip hands over to the next', () => {
+    expect(rigFlare('toArise', RIG.ariseS)).toBe(rigFlare('arise', 0));
+    expect(rigFlare('toIdle', 1.3)).toBe(rigFlare('idle', 0));
+  });
+});
+
+describe('ariseBurst', () => {
+  const B = ARISE_BURST;
+
+  it('shows nothing before it goes off, or once it is over', () => {
+    for (const s of [-1, -0.001, B.endS, B.endS + 1]) {
+      const st = ariseBurst(s);
+      expect(st.on).toBe(false);
+      expect(st.flash).toBe(0);
+      for (const ring of st.rings) expect(ring.opacity).toBe(0);
+    }
+  });
+
+  it('flashes in the palm at once, then fades', () => {
+    expect(ariseBurst(0).flash).toBe(1);
+    expect(ariseBurst(0.1).flash).toBeLessThan(ariseBurst(0.05).flash);
+    expect(ariseBurst(B.flashS).flash).toBe(0);
+  });
+
+  it('grows each ring outward from the palm, fast and then slowing, as it fades', () => {
+    const first = B.rings[0];
+    const at = (u: number) => ariseBurst(first.delay + u * first.seconds).rings[0];
+    expect(at(0).radius).toBeCloseTo(B.radius[0]);
+    expect(at(0).opacity).toBeCloseTo(first.strength);
+    let last = at(0);
+    for (const u of [0.1, 0.3, 0.6, 0.9]) {
+      const now = at(u);
+      expect(now.radius).toBeGreaterThan(last.radius);
+      expect(now.opacity).toBeLessThan(last.opacity);
+      last = now;
+    }
+    expect(at(0.5).radius - at(0.25).radius).toBeGreaterThan(at(0.75).radius - at(0.5).radius);
+    expect(at(0.999).radius).toBeLessThanOrEqual(B.radius[1]);
+    expect(at(1).opacity).toBe(0);
+  });
+
+  it('starts the second ring later and softer', () => {
+    const [a, b] = B.rings;
+    expect(b.delay).toBeGreaterThan(a.delay);
+    expect(b.strength).toBeLessThan(a.strength);
+    expect(ariseBurst(b.delay - 0.01).rings[1].opacity).toBe(0);
+    expect(ariseBurst(b.delay).rings[1].opacity).toBeCloseTo(b.strength);
+  });
+
+  it('is over once every ring, the flash and the sparks are', () => {
+    for (const ring of B.rings) expect(ring.delay + ring.seconds).toBeLessThanOrEqual(B.endS);
+    expect(B.flashS).toBeLessThanOrEqual(B.endS);
+    expect(B.sparks.emitS + B.sparks.life[1]).toBeLessThanOrEqual(B.endS);
   });
 });
 
@@ -239,15 +331,25 @@ describe('poseSweep', () => {
   });
 });
 
-describe('systemPose', () => {
-  const [u0, u1] = SYSTEM_POSE.up;
+describe('systemOpen', () => {
+  const [g0, g1] = SYSTEM_OPEN.gather;
 
-  it('is the sweep into the phone pose, soon after the click, and holds', () => {
-    expect(u0).toBeGreaterThanOrEqual(0);
-    expect(u1 - u0).toBeLessThan(1);
-    expect(systemPose(-0.1).posed).toBe(false);
-    expect(systemPose((u0 + u1) / 2).posed).toBe(true);
-    expect(systemPose(u1 + 10).sweep).toBeGreaterThan(1);
+  it('gathers the energy at his palm soon after the click, then holds it', () => {
+    expect(g0).toBeGreaterThanOrEqual(0);
+    expect(g1 - g0).toBeLessThan(1.5);
+    expect(systemOpen(-0.1).gather).toBe(0);
+    expect(systemOpen(g0).gather).toBe(0);
+    expect(systemOpen((g0 + g1) / 2).gather).toBeGreaterThan(0);
+    expect(systemOpen((g0 + g1) / 2).gather).toBeLessThan(1);
+    expect(systemOpen(g1 + 10).gather).toBe(1);
+  });
+
+  it('brings the window in once the energy is mostly gathered, and keeps it', () => {
+    expect(SYSTEM_OPEN.windowAt).toBeGreaterThan(g0);
+    expect(SYSTEM_OPEN.windowAt).toBeLessThan(g1);
+    expect(systemOpen(SYSTEM_OPEN.windowAt - 0.01).window).toBe(false);
+    expect(systemOpen(SYSTEM_OPEN.windowAt).window).toBe(true);
+    expect(systemOpen(60).window).toBe(true);
   });
 });
 

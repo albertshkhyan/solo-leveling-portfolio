@@ -3,7 +3,7 @@ import jinwooPoster from '@/assets/jinwoo-poster.webp';
 import igrisPortrait from '@/assets/igris-portrait.webp';
 
 /**
- * The System's status windows (SystemPanel.tsx): the hero's, as on his phone (systemStatus.ts), and
+ * The System's status windows (SystemPanel.tsx): the hero's (systemStatus.ts, as his profile window), and
  * his shadow knight's. Igris's record is from the story; his combat attributes are illustrative,
  * made up for this page, and the window says so.
  */
@@ -49,6 +49,7 @@ export const systemProfiles: Record<SystemProfileId, SystemProfile> = {
       { label: 'Class', value: systemStatus.class },
       { label: 'Experience', value: systemStatus.experience },
       { label: 'Specialization', value: systemStatus.specialization },
+      { label: 'Workflow', value: systemStatus.aiDriven },
     ],
     attributes: { heading: 'Skills', items: systemStatus.attributes, illustrative: false },
     description: 'The hunter who levels alone: React, React Native and TypeScript, from the first component to the app store.',

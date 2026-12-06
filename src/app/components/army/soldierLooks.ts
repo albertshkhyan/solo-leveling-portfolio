@@ -76,6 +76,46 @@ export const SOLDIER_MODELS: Record<SoldierModelName, { url: string; look: CardL
       rimStrength: 0.9,
     },
   },
+  reaper: {
+    url: `${MODELS_URL}reaper.glb?v=1`,
+    look: {
+      body: 0.28,
+      shade: [0.07, 0.03, 0.08],
+      lift: [[0.08, 0.22], 0.8],
+      bright: null,
+      edge: [1.0, 0.1, 0.16],
+      edgeStrength: 1.8,
+      rim: [1.0, 0.15, 0.25],
+      rimAt: [0.86, 0.95],
+      rimStrength: 1.0,
+    },
+  },
+  voidflame: {
+    url: `${MODELS_URL}voidflame.glb?v=1`,
+    look: {
+      body: 0.3,
+      shade: [0.06, 0.05, 0.13],
+      lift: [[0.15, 0.45], 0.3],
+      bright: null,
+      edge: [0.75, 0.6, 1.0],
+      edgeStrength: 0.9,
+      ...VIOLET_RIM,
+    },
+  },
+  knight: {
+    url: `${MODELS_URL}knight.glb?v=1`,
+    look: {
+      body: 0.32,
+      shade: [0.04, 0.05, 0.14],
+      lift: [[0.1, 0.2], 0.3],
+      bright: [[0.2, 0.35], 1.2],
+      edge: [0.55, 0.85, 1.0],
+      edgeStrength: 1.2,
+      rim: [0.35, 0.6, 1.0],
+      rimAt: [0.86, 0.95],
+      rimStrength: 0.9,
+    },
+  },
 };
 
 

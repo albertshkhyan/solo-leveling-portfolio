@@ -1,30 +1,17 @@
-import { useEffect, useMemo, useRef, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { HERO } from './hero';
 import type { Director } from './director';
 
 const E = HERO.character.eyes;
-const ARISE = HERO.character.arise.eyes;
-const SYSTEM = HERO.character.system.eyes;
-const STAND_LEFT = new THREE.Vector3(...E.left);
-const STAND_RIGHT = new THREE.Vector3(...E.right);
-const ARISE_LEFT = new THREE.Vector3(...ARISE.left);
-const ARISE_RIGHT = new THREE.Vector3(...ARISE.right);
-const SYSTEM_LEFT = new THREE.Vector3(...SYSTEM.left);
-const SYSTEM_RIGHT = new THREE.Vector3(...SYSTEM.right);
-
-/** How far his head is each later pose's, whose eyes are elsewhere: 0..1 each, the System's after ARISE's. */
-export interface EyeMix {
-  arise: number;
-  system: number;
-}
 
 /**
  * His eyes, and the energy that leaves his right one. The sculpt has no eyes under its fringe
  * (the hair is the surface there), so both are their own lights: drawn without depth, additive,
  * so they shine through the hair that hangs over them. Everything here is in metres from the point
- * between his feet, on an anchor that rides on the head bone.
+ * between his feet, as in his rest pose, on an anchor that rides on the head bone: they go wherever
+ * his clips turn his head.
  */
 
 /** A billboard quad: `position` is the corner offset in metres, in the camera's plane. */
@@ -164,14 +151,9 @@ function trailGeometry() {
 interface EyeFlameProps {
   director: Director;
   reducedMotion: boolean;
-  /** Which pose's eyes to be at (HERO.character.arise.eyes, .system.eyes), written each frame by Character. */
-  eyeMix: MutableRefObject<EyeMix>;
 }
 
-export function EyeFlame({ director, reducedMotion, eyeMix }: EyeFlameProps) {
-  const leftMesh = useRef<THREE.Mesh>(null);
-  const rightMesh = useRef<THREE.Mesh>(null);
-  const trailMesh = useRef<THREE.Mesh>(null);
+export function EyeFlame({ director, reducedMotion }: EyeFlameProps) {
   const { eyeGeometry, trailGeo, left, right, trail } = useMemo(() => {
     const color = new THREE.Color(E.color);
     const eye = (tilt: number) =>
@@ -226,11 +208,6 @@ export function EyeFlame({ director, reducedMotion, eyeMix }: EyeFlameProps) {
     const t = time.current;
     // The flare of ARISE (with his gesture: director.arise), and most of the way there while Summon is charged.
     const flare = Math.max(director.arise, director.charge * HERO.charge.eyes);
-    // The eyes go with his head: each pose's eyes are elsewhere.
-    const mix = eyeMix.current;
-    leftMesh.current?.position.copy(STAND_LEFT).lerp(ARISE_LEFT, mix.arise).lerp(SYSTEM_LEFT, mix.system);
-    rightMesh.current?.position.copy(STAND_RIGHT).lerp(ARISE_RIGHT, mix.arise).lerp(SYSTEM_RIGHT, mix.system);
-    trailMesh.current?.position.copy(STAND_RIGHT).lerp(ARISE_RIGHT, mix.arise).lerp(SYSTEM_RIGHT, mix.system);
     const flicker = reducedMotion ? 1 : 0.92 + 0.08 * Math.sin(t * 17) * Math.sin(t * 7.3);
     const glow = E.intensity * flicker * (1 + flare * E.flare + director.flash * 0.3);
     left.uniforms.uIntensity.value = glow;
@@ -242,9 +219,9 @@ export function EyeFlame({ director, reducedMotion, eyeMix }: EyeFlameProps) {
 
   return (
     <group>
-      <mesh ref={leftMesh} geometry={eyeGeometry} material={left} position={E.left} renderOrder={3} frustumCulled={false} />
-      <mesh ref={rightMesh} geometry={eyeGeometry} material={right} position={E.right} renderOrder={3} frustumCulled={false} />
-      <mesh ref={trailMesh} geometry={trailGeo} material={trail} position={E.right} renderOrder={3} frustumCulled={false} />
+      <mesh geometry={eyeGeometry} material={left} position={E.left} renderOrder={3} frustumCulled={false} />
+      <mesh geometry={eyeGeometry} material={right} position={E.right} renderOrder={3} frustumCulled={false} />
+      <mesh geometry={trailGeo} material={trail} position={E.right} renderOrder={3} frustumCulled={false} />
     </group>
   );
 }
