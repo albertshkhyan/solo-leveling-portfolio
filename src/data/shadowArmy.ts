@@ -5,6 +5,7 @@ import soldier3 from '@/assets/soldier-3.webp';
 import soldier4 from '@/assets/soldier-4.webp';
 import soldier5 from '@/assets/soldier-5.webp';
 import soldier6 from '@/assets/soldier-6.webp';
+import soldier7 from '@/assets/soldier-7.webp';
 
 const soldiers: ShadowSoldier[] = [
   {
@@ -60,6 +61,7 @@ const soldiers: ShadowSoldier[] = [
   {
     id: 2,
     image: soldier2,
+    model: 'reaper',
     name: 'Mobile Engineering',
     title: 'Senior React Native Engineer',
     subtitle: 'Cross‑platform mobile apps with native-feeling UX, deep linking, and real-time experiences.',
@@ -108,6 +110,7 @@ const soldiers: ShadowSoldier[] = [
   {
     id: 3,
     image: soldier3,
+    model: 'knight',
     name: 'Backend & APIs',
     title: 'Senior Backend Engineer',
     subtitle: 'Scalable server architecture, RESTful APIs, and real-time data streaming solutions.',
@@ -271,9 +274,12 @@ const soldiers: ShadowSoldier[] = [
   {
     // Testing & Quality: written only from facts already on this page (the testing tools on cards 1
     // and 2, the career entries in career.ts and MooMovesYou's code quality in projects.ts), nothing
-    // added. A draft: it has no model or picture yet, and the rest of its content (its skills and
-    // what it is proudest of) is the author's to write.
+    // added. Its soldier is the Voidflame Titan (scripts/blender/shadow.py), his picture and model
+    // done; the card is still a draft: the rest of its content (its skills and what it is proudest
+    // of) is the author's to write.
     id: 7,
+    image: soldier7,
+    model: 'voidflame',
     name: 'Testing & Quality',
     title: 'Content to come',
     subtitle: '',

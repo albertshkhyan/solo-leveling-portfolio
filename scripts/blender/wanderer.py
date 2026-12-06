@@ -369,8 +369,10 @@ def review_wind(ob, out):
         ob.data.materials[i] = w
 
 
-def poster(ob, path, height=1394, margin=0.012, headroom=HEADROOM):
-    """Straight on from mid-height, at the distance where he spans the hero camera's field of view."""
+def poster(ob, path, height=1394, margin=0.012, headroom=HEADROOM, frame=None):
+    """Straight on from mid-height, at the distance where he spans the hero camera's field of view.
+    With `frame` (a FRAME line, as HERO.character.frame holds it) it renders that window rather than
+    one fitted round him, so a new render keeps the page's layout; FITS is then the fitted one."""
     sc = bpy.context.scene
     co = np.empty(len(ob.data.vertices) * 3)
     ob.data.vertices.foreach_get('co', co)
@@ -385,6 +387,13 @@ def poster(ob, path, height=1394, margin=0.012, headroom=HEADROOM):
     z1 += headroom * (z1 - z0)   # empty space above his head, where the page's navigation bar sits
     pad = max(0.0, POSTER_ASPECT * (z1 - z0) - (x1 - x0)) / 2   # empty space either side, to fill the layout's box
     x0, x1 = x0 - pad, x1 + pad
+    # a window on the screen (tangents) in the model's own plane (metres from the point between his feet)
+    metres = lambda x0, x1, z0, z1: {'left': round(float(c[0] + x0 * dist), 4), 'right': round(float(c[0] + x1 * dist), 4),
+                                     'bottom': round(float(c[2] + z0 * dist), 4), 'top': round(float(c[2] + z1 * dist), 4)}
+    if frame is not None:
+        print('FITS', metres(x0, x1, z0, z1))
+        x0, x1 = (frame['left'] - c[0]) / dist, (frame['right'] - c[0]) / dist
+        z0, z1 = (frame['bottom'] - c[2]) / dist, (frame['top'] - c[2]) / dist
     w, h = x1 - x0, z1 - z0
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
     sc.collection.objects.link(cam)
@@ -402,8 +411,7 @@ def poster(ob, path, height=1394, margin=0.012, headroom=HEADROOM):
     print(f'POSTER {sc.render.resolution_x}x{height}')
     # The window of the poster in the model's own plane (metres from the point between his feet):
     # copy into HERO.character.frame (src/app/components/dragon/hero.ts) so the live model lines up with it.
-    print('FRAME', {'left': round(float(c[0] + x0 * dist), 4), 'right': round(float(c[0] + x1 * dist), 4),
-                    'bottom': round(float(c[2] + z0 * dist), 4), 'top': round(float(c[2] + z1 * dist), 4)})
+    print('FRAME', metres(x0, x1, z0, z1))
 
 
 def main():

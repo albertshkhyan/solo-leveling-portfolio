@@ -74,39 +74,41 @@ node scripts/models/graft-clips.mjs public/models/red-dragon.glb OUT_DIR/dragon-
 The preview folder is optional: front, side and three-quarter renders, and the log reports what
 dips below the ground (a wing fingertip a couple of centimetres under is fine). `graft-clips.mjs`
 matches the animated nodes by name and replaces a clip of the same name. Bump `?v=` in
-`DRAGON_MODEL_URL` (`Dragon.tsx`) and the preload in `index.html`, and re-render the summon video
-(the dragon lands in it in the same pose).
+`DRAGON_MODEL_URL` (`Dragon.tsx`) and the preload in `index.html`. The summon scene holds the dragon
+in this pose, and the page sizes the dragon by where its head is there: run the scene's `build` again
+(below) and copy the new `DRAGON` line.
 
 # Sung Jinwoo (hero character)
 
-`wanderer.py` builds `public/models/jinwoo.glb` and the poster `src/assets/jinwoo-poster.webp` from
-"Shadowblade Wanderer", a textured model generated with Meshy AI (see `ATTRIBUTIONS.md`): one fused
-mesh of 850k triangles with a base colour, normal and roughness texture, no rig. The script welds
-it and drops crumbs, darkens the creases in the vertex colours (`INK`) so folds still read as drawn
-lines under the website's flat cel shading (which multiplies the texture by them), stands it on the
-floor facing forward, writes into the vertex colours' alpha how much the wind moves each vertex
-(`wind`: the hem of his coat and his hair, found by where they hang; the website's vertex shader
-sways them by it), reduces it to `TARGET_FACES` triangles keeping the UVs, exports a GLB with only
-the base colour texture, and renders the poster through the hero camera.
+`wanderer.py` builds his model, `sources/models/jinwoo.glb`, from "Shadowblade Wanderer", a textured
+model generated with Meshy AI (see `ATTRIBUTIONS.md`): one fused mesh of 850k triangles with a base
+colour, normal and roughness texture, no rig. The script welds it and drops crumbs, darkens the
+creases in the vertex colours (`INK`) so folds still read as drawn lines under the website's flat cel
+shading (which multiplies the texture by them), stands it on the floor facing forward, writes into
+the vertex colours' alpha how much the wind moves each vertex (`wind`: the hem of his coat and his
+hair, found by where they hang; the website's vertex shader sways them by it), reduces it to
+`TARGET_FACES` triangles keeping the UVs, exports a GLB with only the base colour texture, and
+renders a poster through the hero camera. `sources/models/` holds the two models the website's
+character is built from; the website does not serve them.
 
 ```bash
 blender -b --factory-startup --python scripts/blender/wanderer.py -- path/to/wanderer.glb OUT_DIR review
 npx @gltf-transform/cli resize --width 1024 --height 1024 OUT_DIR/jinwoo.glb OUT_DIR/a.glb
 npx @gltf-transform/cli webp --quality 85 OUT_DIR/a.glb OUT_DIR/b.glb
-npx @gltf-transform/cli meshopt OUT_DIR/b.glb public/models/jinwoo.glb
-cwebp -q 82 -alpha_q 100 -exact OUT_DIR/jinwoo-poster.png -o src/assets/jinwoo-poster.webp
+npx @gltf-transform/cli meshopt OUT_DIR/b.glb sources/models/jinwoo.glb
 ```
 
 `review` renders four views in the website's look to `OUT_DIR/review/`, and four of the wind's
 weights (`wind-*.png`: white where the wind moves him; the feet and the face must stay black). Then:
 
 - Copy the `FRAME {...}` line the script prints into `HERO.character.frame`
-  (`src/app/components/dragon/hero.ts`). It is the poster's window around the model, and is what
-  makes the live model stand exactly where the poster image sits in the page.
+  (`src/app/components/dragon/hero.ts`) and `POSTER_FRAME` (`rig_character.py`). It is the poster's
+  window around the model, and is what makes the live model stand exactly where the poster image
+  sits in the page.
 - Copy the `EYES {...}` line into `HERO.character.eyes.left` / `.right`: where the eye lights sit,
   in metres from between his feet (`EYES` in the script says where the eyes are on the source model).
-- Bump `?v=` in `index.html` (preload) and in `CHARACTER_MODEL_URL`
-  (`src/app/components/dragon/Character.tsx`).
+- Then stand him on both feet and rig him (below): the website shows the rigged character
+  (`public/models/jinwoo-rig.glb`), not this model, and its poster is the rigged character's.
 
 ## Standing on both feet (`stand_pose.py`)
 
@@ -120,56 +122,120 @@ pose into the mesh and exports, as `wanderer.py` does:
 
 ```bash
 blender -b --factory-startup --python scripts/blender/stand_pose.py -- path/to/jinwoo-sculpt.glb OUT_DIR review
-node scripts/models/pack-glb.mjs OUT_DIR/jinwoo.glb public/models/jinwoo.glb
-cwebp -q 82 -alpha_q 100 -exact OUT_DIR/jinwoo-poster.png -o src/assets/jinwoo-poster.webp
+node scripts/models/pack-glb.mjs OUT_DIR/jinwoo.glb sources/models/jinwoo.glb
 ```
 
 The input is the unposed sculpt (the output of `wanderer.py`). `review` renders the legs before and
 after to `OUT_DIR/review/`; the log reports each foot's heel and toe height (`STAND_DEBUG=1` traces
-the solve). Then copy `FRAME` into `HERO.character.frame`, lower `HERO.eyes` by the `DROP` it prints,
-and in `summon_scene.py` set `BODY_DROP` to `DROP` and the `thigh_*`/`shin_*` entries of `BONES` to
-its `LEGS` line, so the summon video rigs the standing model. Bump `?v=` as above.
+the solve). Then copy `FRAME` into `HERO.character.frame` and `POSTER_FRAME`, lower `HERO.eyes` by
+the `DROP` it prints, and in `summon_scene.py` set `BODY_DROP` to `DROP` and the `thigh_*`/`shin_*`
+entries of `BONES` to its `LEGS` line, so the summon scene's skeleton, which the rigged character
+takes for his body, fits the standing model. Then rig him again (below).
 
 The poster keeps the old artwork's proportions (`POSTER_ASPECT`) because the page's layout is
 built around that box, and leaves `HEADROOM` above his head for the navigation bar. The look of
 the live model (light, shadow tint, sheen, rim, outline) is set in `HERO.character`, not in Blender.
-The model has no skeleton, so the website's `idle` and `arise` clips do not play; `Character.tsx`
-still plays them from a model that has them. Instead, ARISE is a second model (below).
+The model has no skeleton: `rig_character.py` (below) gives it one, and the clips the website plays.
 
-## The other poses: ARISE and the System
+## ARISE (`pose.py`)
 
-`pose.py` builds his other poses from further Meshy AI generations of the same character (see
-`ATTRIBUTIONS.md`), with the same steps as `wanderer.py`, each stood on the same spot
-(`STAND_SOLES`: the `SOLES` line `wanderer.py` prints) so the website can change one into the
-next in place: a sweep of shadow passes up him and behind it he is in the next pose
-(`poseSweep` in `choreography.ts`; the look of the sweep in `HERO.character.arise`).
-
-- `arise` — `public/models/jinwoo-arise.glb` from "Shadow Summoner": his arm out, commanding.
-  Shown at the summon (`ARISE_POSE`), kept until he is clicked.
-- `system` — `public/models/jinwoo-system.glb` from "Shadow Developer": holding his phone out.
-  Shown when he is clicked after ARISE (`SYSTEM_POSE`), and kept. The website draws the System's
-  status window over the phone's screen (`systemScreen.ts`, from `src/data/systemStatus.ts`),
-  so the generation's own screen is never seen.
+`pose.py` builds his ARISE pose, `sources/models/jinwoo-arise.glb`, from a further Meshy AI
+generation of the same character, "Shadow Summoner" (see `ATTRIBUTIONS.md`): his left arm out
+toward the viewer, the hand open, commanding. It takes the same steps as `wanderer.py`, and stands
+him on the same spot (`STAND_SOLES`: the `SOLES` line `wanderer.py` prints), so the two models
+measure alike. The website does not show it: the rigged character (below) takes its left hand, and
+takes its pose on his own skeleton.
 
 ```bash
-blender -b --factory-startup --python scripts/blender/pose.py -- path/to/generation.glb OUT_DIR POSE review
-npx @gltf-transform/cli resize --width 1024 --height 1024 OUT_DIR/jinwoo-POSE.glb OUT_DIR/a.glb
+blender -b --factory-startup --python scripts/blender/pose.py -- path/to/generation.glb OUT_DIR arise review
+npx @gltf-transform/cli resize --width 1024 --height 1024 OUT_DIR/jinwoo-arise.glb OUT_DIR/a.glb
 npx @gltf-transform/cli webp --quality 85 OUT_DIR/a.glb OUT_DIR/b.glb
-npx @gltf-transform/cli meshopt OUT_DIR/b.glb public/models/jinwoo-POSE.glb
+npx @gltf-transform/cli meshopt OUT_DIR/b.glb sources/models/jinwoo-arise.glb
 ```
 
-The log ends with `HEAD`, where his head and face are: set the pose's `eyes` in `POSES` from it
-(about 0.03 m above the nose and 0.03 m either side; check on `review/front.png`), then probe
-their depth on the written file:
+Then rig him again (below).
+
+## One rigged character (`rig_character.py`)
+
+The website shows him as one rigged model, `public/models/jinwoo-rig.glb`: the standing model's
+mesh on one skeleton, with the clips he plays. He moves into each pose; no other model of him is
+loaded or shown, and the poster shown while he loads is a render of his first frame.
 
 ```bash
-blender -b --factory-startup --python scripts/blender/pose.py -- OUT_DIR/jinwoo-POSE.glb OUT_DIR POSE probe
+blender -b --factory-startup --python scripts/blender/audit_character.py -- OUT_DIR sources/models/jinwoo.glb sources/models/jinwoo-arise.glb
+blender -b --factory-startup --python scripts/blender/rig_character.py -- sources/models/jinwoo.glb sources/models/jinwoo-arise.glb OUT_DIR review poster
+node scripts/models/pack-rig.mjs OUT_DIR/jinwoo.glb public/models/jinwoo-rig.glb
+cwebp -q 82 -alpha_q 100 -exact OUT_DIR/jinwoo-poster.png -o src/assets/jinwoo-poster.webp
 ```
 
-Copy the `EYES` line into `HERO.character.<pose>.eyes` (the eye lights move there with the sweep),
-and for `system` the `SCREEN` line into `HERO.character.system.screen`: the phone's screen, found
-as the flat face toward the viewer out in front of him (`PHONE_REGION`). Then bump the pose's
-`?v=` in `ARISE_MODEL_URL` or `SYSTEM_MODEL_URL` (`src/app/components/dragon/Character.tsx`).
+`audit_character.py` measures both models for rigging: to the log, `OUT_DIR/audit.json`, and a sheet
+of close views of their left arms, `OUT_DIR/audit.png`. Neither can be rigged as it is. The
+standing model is one fused surface: his left upper arm is joined to the coat's side by a thin neck
+of surface (about 1.29–1.37 m up), his forearm runs into the coat's pocket and is one surface with
+it (the bare forearm is free of the coat for only about 4 cm below the cuff), and inside the pocket
+there is no hand. The ARISE model's left hand is whole, with five free fingers, but it is larger
+than his, and that model holds no dagger. So `rig_character.py` operates first:
+
+1. the dagger's tip and the coat's hem are cut free of the coat and the trousers, as in the summon
+   scene (`summon_scene.free_parts`);
+2. the neck between his upper arm and the coat is cut through, and both sides are closed: the
+   sleeve's inner side, and the coat's;
+3. the forearm is cut off just before it touches the pocket, and the pocket's hole is closed;
+4. the ARISE model's open left hand is grafted on, scaled down to a hand of his size (`HAND_LENGTH`:
+   by about 0.72), its pixels copied into rows added to his texture, on a new length of forearm
+   lofted from his cut. It is placed so that in the ARISE pose it is where the ARISE model's hand is.
+
+Then the skeleton (35 bones: `summon_scene`'s for the body and legs, the left arm fitted to the
+mesh, two forearm twist bones, three bones in each finger of the left hand), the weights (bone heat,
+then rules: the arm moves apart from the coat, the hand by its finger bones, the dagger rigid in
+his right hand), the poses, and the clips, in seconds (`CLIP_TIMES`):
+
+| Clip | s | |
+| --- | --- | --- |
+| `Idle_Loop` | 4.0 | standing, his left hand in the pocket (`fit_idle` turns the forearm, wrist and fingers until the least of it shows), breathing |
+| `Idle_To_Arise` | 1.3 | he pulls the hand out and thrusts it toward the viewer, open at `ARISE_APEX` (1.0) |
+| `Arise_Loop` | 3.0 | the ARISE model's pose, held, breathing |
+| `Arise_To_System` | 1.2 | the elbow comes down, the forearm stays out and turns until the palm is up, the fingers easing |
+| `System_Loop` | 3.0 | his hand held out, palm up, breathing |
+| `System_To_Idle` | 1.3 | the hand lowered back into the pocket |
+
+It writes `OUT_DIR/jinwoo.glb` (skinned and uncompressed, about 9.6 MB); `review` renders the poses,
+close views and the wind's weights in the website's look to `OUT_DIR/review/` (`poses.png`,
+`close.png`, `wind.png`, and `arise-compare.png`: his ARISE beside the ARISE model's), and
+`surgery` the surgery too. `poster` renders the website's poster, `OUT_DIR/jinwoo-poster.png`: his
+first frame on the page (`Idle_Loop` at 0 s), so the live model takes over from it in the same pose,
+in the window the page's layout is built on (`POSTER_FRAME`, which is `HERO.character.frame`; the
+log's `FITS` line is the window fitted round this pose, for comparison). Two runs can differ by a
+vertex (the log's `LOADED` line), which no render shows: their posters match to 1/255. `pack-rig.mjs` packs it as `pack-glb.mjs` packs the still models
+(16-bit positions, 8-bit normals, joints and weights, Meshopt), moves the positions' dequantisation
+into the skin's inverse bind matrices, and drops the clips' channels that never leave the rest
+pose: about 1.7 MB. Then:
+
+- Copy the `PALM` line the log ends with into `HERO.character.system.palm` / `.facing`: where his
+  palm is, and the way it faces, at rest on the `hand_L` bone.
+- If `CLIP_TIMES` or `ARISE_APEX` change, change `RIG` in `choreography.ts` to match (`ariseS`,
+  `apex`): the summon and the System are timed to them.
+- Bump `?v=` in `CHARACTER_MODEL_URL` (`src/app/components/dragon/Character.tsx`) and in the preload
+  in `index.html`.
+
+In the idle pose none of the hand shows from in front, his left, above or below; from his right,
+15.6° round, about a dozen vertices of the wrist do (the website turns him 12° at most).
+
+On the website `Character.tsx` loads him once and plays the clips with one `AnimationMixer`.
+`nextRigState` (`choreography.ts`) chooses what comes next; a gesture (`Idle_To_Arise`,
+`Arise_To_System`, `System_To_Idle`) plays once and finishes before the next begins, and each change
+blends over `RIG.blendIn` (into a gesture) or `RIG.blendOut` (into a loop). At the summon, on every
+screen, he plays `Idle_To_Arise` from the click and holds `Arise_Loop`. As his hand opens on the
+word, light bursts from his palm and stays where it went off: two rings and sparks
+(`AriseBurst.tsx`, timed by `ariseBurst` in `choreography.ts`, its look in `HERO.character.burst`).
+Clicked, he plays `Arise_To_System` (from idle, through
+`Idle_To_Arise` first): blue and violet energy gathers over his palm (`PalmEnergy.tsx`, on the
+`hand_L` bone at `HERO.character.system.palm`; its look in `.energy`), and the System's profile
+window materialises out of it (`SystemProfileWindow.tsx`, from `src/data/systemStatus.ts`; placed
+beside the hand by `placeSystemWindow`, `systemDom.ts`), timed from the clip's start by
+`SYSTEM_OPEN`. Closed, he plays `System_To_Idle`. The eye lights hang on the `head` bone. With
+reduced motion he changes pose without moving: each state is its loop's first frame, held, and
+nothing bursts.
 
 # Igris (the shadow knight who rises at ARISE)
 
@@ -197,8 +263,7 @@ kneel (below), which also rewrites `igris.glb` with the wind's weights.
 by region: the sword rigid in his left hand, the cape and the plume on their own chains, the legs
 never following the cape), poses it kneeling, and exports a second still model,
 `public/models/igris-kneel.glb`. The website changes one still into the other with a sweep of shadow
-(`IGRIS_STAND` in `choreography.ts`, `Igris.tsx`), as it does for the character's poses: no skeleton
-is shipped, the rig stays in `OUT_DIR/igris_rig.blend`. Both exports also carry in their vertex
+(`IGRIS_STAND` in `choreography.ts`, `Igris.tsx`): no skeleton is shipped, the rig stays in `OUT_DIR/igris_rig.blend`. Both exports also carry in their vertex
 colours' alpha how much the wind moves each vertex (the plume and the cape; nothing of the armour),
 as `wanderer.py` does for the character.
 
@@ -223,51 +288,49 @@ lay his chest on his knee; the right fist rests on the raised knee instead (`KNE
 aimed for in `GROUND_AIM`; the log's `GROUND` line says what touches the ground, and the right shin
 dips a few centimetres below it, which the page hides under the pool). Then:
 
-- Copy the `kneel` log's `EYES {...}` line into `HERO.igris.kneel.eyes` (`hero.ts`) and into
-  `IGRIS_EYES` in `summon.py` (whose axes are Blender's: x, -z, y): he rises kneeling, in the video
-  and on the page.
+- Copy the `kneel` log's `EYES {...}` line into `HERO.igris.kneel.eyes` (`hero.ts`): he rises
+  kneeling. `IGRIS_EYES` in `summon.py` (whose axes are Blender's: x, -z, y) is the same, for the
+  summon scene's renders.
 - Bump `?v=` in `IGRIS_KNEEL_MODEL_URL` and `IGRIS_MODEL_URL` (`src/app/components/dragon/Igris.tsx`).
-- Re-render the summon video (below): `summon_scene.py` puts `igris-kneel.glb` in it when the file
-  exists, and `igris.glb` otherwise.
 
 The look of the living guardian (the hull of shadow-flame, the breathing and sway, the contact
 shadow, the wisps, the wind in the plume and cape) is set in `HERO.igris`, not in Blender
 (`Igris.tsx`, `ShadowAura.tsx`).
 
-He rises in the summon video, kneeling: `summon_scene.py` puts him at `IGRIS_LOC` (behind the
-character, on the camera's side), and `summon.py` keys the rise (`IGRIS_*`: the pool, the rise, the smoke and sparks,
-his eyes). After changing either, rebuild and re-render the video (`SUMMON_OUT_DIR` overrides the work
-folder, `~/solo-leveling-summon`):
+## The summon scene (`summon_scene.py`, `summon.py`)
+
+The page's summon is live on every screen: the rigged character raises his hand in his ARISE clip,
+the dragon roars, and Igris rises kneeling out of a pool of shadow, on beats authored at 30 fps
+(`IGRIS_RISE` in `choreography.ts`). The page plays no video of it. It once cross-faded to a render
+of this scene, which had its own copy of the character; the rigged character replaced it. `summon.py`
+can still render the sequence, but the page takes only the lines `build` prints, which place Igris
+and the dragon (`SUMMON_OUT_DIR` overrides the work folder, `~/solo-leveling-summon`):
 
 ```bash
 blender -b --factory-startup --python scripts/blender/summon_scene.py -- OUT_DIR
 blender -b --factory-startup OUT_DIR/summon_scene.blend --python scripts/blender/summon.py -- build
-blender -b --factory-startup OUT_DIR/summon.blend --python scripts/blender/summon.py -- render
-cp OUT_DIR/summon.webm OUT_DIR/summon.mov public/video/
 ```
 
-`build` checks that he stays out of the left of the frame kept for the page's text, and prints an
-`IGRIS {...}` line: copy it into `HERO.igris.place`. It is where the video leaves him, which is where
-the page keeps him kneeling once the video has played, and where he rises when the live scene plays
-the summon instead (the timings are the same frames, `IGRIS_RISE` in `choreography.ts`). Bump `?v=`
-in `SUMMON_VIDEO` (`src/app/components/summonVideo.ts`) after a new render.
+`summon_scene.py` puts Igris at `IGRIS_LOC` (behind the character, on the camera's side), and
+`summon.py` keys his rise (`IGRIS_*`: the pool, the rise, the smoke and sparks, his eyes). `build`
+checks that he stays out of the left of the frame kept for the page's text, and prints an
+`IGRIS {...}` line: copy it into `HERO.igris.place`, where the page has him rise and kneel. The
+scene's skeleton for the character, its cuts and its weight rules are also the rigged character's
+(`rig_character.py` imports them): after changing them, rig him again.
 
 ### The dragon's place
 
-The video does not draw the dragon (`VIDEO_DRAGON = False` in `summon.py`): the page keeps its live
-dragon on screen while the video plays, so there is only ever one dragon. The rig is still built
-and posed in the scene, for the line below and for where the lightning strikes.
-
 The dragon stands far back in the middle of the frame (`DRAGON_LOC`, `DRAGON_SCALE`,
-`DRAGON_YAW_DEG` in `summon_scene.py`), and the page places the live dragon from the video's, so
-the two are one. `build` (and `render`) print a `DRAGON {...}` line: copy it into
-`HERO.layout.place` (`src/app/components/dragon/hero.ts`). The page lays the video flat over the
-character image's box, so it fits the live dragon to the same two points on screen: the ground
-under its chest (`x`, `y`) and its head bone (`headY`), at the video's depth (`depth`, for the
-fog). The page's horizon sits lower than this camera's, so the dragon's feet are 0.8 m under this
-scene's ground (which only previews show): there they meet the page's. `build` reports how far left
-the dragon reaches but does not fail on it: the video is drawn under the text column, as the live
-dragon is, so its wings may pass behind the text.
+`DRAGON_YAW_DEG` in `summon_scene.py`), and the page places its dragon from the scene's. `build`
+prints a `DRAGON {...}` line: copy it into `HERO.layout.place` (`src/app/components/dragon/hero.ts`).
+The page lays the scene's frame flat over the character image's box, and fits its dragon to two
+points on it: the ground under its chest (`x`, `y`) and its head bone (`headY`), at the scene's
+depth (`depth`, for the fog). The page's horizon sits lower than this camera's, so the dragon's feet
+are 0.8 m under this scene's ground (which only previews show): there they meet the page's. `build`
+reports how far left the dragon reaches but does not fail on it: the dragon is drawn under the text
+column, so its wings may pass behind the text. Renders leave the dragon out (`VIDEO_DRAGON = False`
+in `summon.py`); its rig is still built and posed, for this line and for where the lightning
+strikes.
 
 ## More shadows: the army's cards
 
@@ -322,6 +385,9 @@ across, and of his robe's lower part front to back, at his lowest.
 | `warlord` | "Frostfire Warlord" (1.67M triangles, 58 MB) | 4, System Architecture | picture, portrait and live model (0.73 MB); his shield and mace make him wider than a card's box at its narrowest, where he fills about 78% of its height |
 | `archmage` | "Voidborne Archmage" (1.37M triangles, 50 MB) | 5, Performance & Scalability | picture, portrait and live model (0.69 MB); floats |
 | `colossus` | "Frostfang Colossus" (1.25M triangles, 46 MB) | 6, AI Engineering | picture, portrait and live model (0.71 MB); the card is a draft (development builds only) until its content is written |
+| `reaper` | "Crimson Winged Reaper" (1.01M triangles, 41 MB) | 2, Mobile Engineering | picture, portrait and live model (0.70 MB); hovers; his wings make him wider than a card's box, where he fills about 70% of its height |
+| `voidflame` | "Voidflame Titan" (1.22M triangles, 48 MB) | 7, Testing & Quality | picture, portrait and live model (0.85 MB: his busy fire keeps the texture large); the card is a draft (development builds only) until its content is written; he is its summon in the hero too |
+| `knight` | "Azure Shadow Knight" (1.26M triangles, 47 MB) | 3, Backend & APIs | picture, portrait and live model (0.75 MB); in the hero, the card's summon is Igris |
 
 To bring one into the live scene: find its regions with `igris_kneel.py`'s `probe`, write its
 `BONES` and poses, and write its wind's weights. On the page, the shadow materials, the aura hull,
@@ -375,7 +441,7 @@ Write values that may be negative with `=` (`--eye-right=-0.007,0.873`), or they
 | `--scale S` / `--height M` / `--match-height REF` | 1 | metres per source unit, or the height (plume included), or another GLB's height |
 | `--up`, `--forward`, `--yaw` | `+z`, `-y`, 0 | the source's axes after Blender's glTF import (a normal glTF needs neither), and a turn |
 | `--origin` | `auto` | `soles` (between the feet, as `shadow.stand`), `hem` (floating), `torso` (kneeling), `bounds`, or `X,Y` in source units |
-| `--tuck-right=X,K,Z`, `--tuck-left=X,K,Z` | | shorten what trails out to one side near the ground (a cape's tail): everything more than X m out and below Z m is pulled in to K of its reach, no hole cut. The Crimson kneel uses `0.55,0.2,0.3` so the summon video clears the text |
+| `--tuck-right=X,K,Z`, `--tuck-left=X,K,Z` | | shorten what trails out to one side near the ground (a cape's tail): everything more than X m out and below Z m is pulled in to K of its reach, no hole cut. The Crimson kneel uses `0.55,0.2,0.3` so he clears the text in the summon scene |
 | `--ink A` | 0.45 | how dark the creases are inked into COLOR_0 |
 | `--wind on\|off`, `--wind-strength K` | on, 1 | the wind's weights in COLOR_0's alpha |
 | `--plume red\|any\|none`, `--plume-above F` | red, 0.6 | the plume: red strands above that share of the body's height |
@@ -398,8 +464,7 @@ own `BONES` and `KNEEL`, and is not automated.
 To try a candidate (the report prints these with its own values): back up and copy it to
 `public/models/igris-kneel.glb` (or `igris.glb` for `--pose stand`), set `HERO.igris.kneel.eyes` (or
 `HERO.igris.eyes`) from the report, bump `?v=` in `IGRIS_KNEEL_MODEL_URL` (or `IGRIS_MODEL_URL`) in
-`Igris.tsx`, and for the kneel also `IGRIS_EYES` in `summon.py` and re-render the summon video,
-which shows him kneeling.
+`Igris.tsx`, and for the kneel also `IGRIS_EYES` in `summon.py`.
 
 # Environment assets (the world round the dragon, and the army section's art)
 
@@ -424,8 +489,7 @@ npm run env:prepare -- --src ~/Downloads/enviroment-assets      # [--out DIR] [-
 On the page, `HERO.env` (`src/app/components/dragon/hero.ts`) places each piece from where the
 dragon lands, in units of its size, and `Environment.tsx` draws them with the dragon's own steps
 (lit, dimmed, sunk into the haze at the ground, blended toward the haze colour), so nothing sits in
-front of the atmosphere the dragon stands in. Everything is behind the dragon: the summon video,
-rendered on a transparent background, plays over them, and needs no new render when they move.
+front of the atmosphere the dragon stands in. Everything is behind the dragon.
 Loaded where the dragon is (not on phones), once the character is drawn, fading in.
 
 The Castle download is used only as a far, unnamed silhouette (`keep`); keep its source name off the site.

@@ -52,7 +52,7 @@ export const ROAR = {
 
 export const SUMMON = {
   roarAt: 0.15,
-  /** Matches the ARISE word in the audio (HeroSection's ARISE_AUDIO_TIMESTAMP_S). */
+  /** Matches the word ARISE in the shout (assets/audio/arise-solo-leveling.mp3, 1 s in). */
   flashAt: 0.95,
   shadowStart: 0.55,
   shadowEnd: 2.1,
@@ -247,30 +247,29 @@ export function impactEnvelope(t: number): number {
   return x < 0 ? 0 : Math.exp(-x * 3.2);
 }
 
-/** Seconds into the summon of a frame of the summon video (30 fps, its first frame at 0). */
-const videoFrame = (f: number) => (f - 1) / 30;
+/** Seconds into the summon of frame `f` of its beats, as authored in scripts/blender/summon.py (30 fps, frame 1 at 0). */
+const frame30 = (f: number) => (f - 1) / 30;
 
 /**
- * Igris's rise, on the frames of the summon video (IGRIS_* in scripts/blender/summon.py), so the
- * live scene and the video play it on the same beats. Seconds since the summon started; the page
- * shows ARISE at 1 s.
+ * Igris's rise, on the beats of the summon as authored in scripts/blender/summon.py (IGRIS_*).
+ * Seconds since the summon started; the page shows ARISE at 1 s.
  */
 export const IGRIS_RISE = {
   /** The pool spreads at his feet (and its darkness comes up over the first 3 frames). */
-  poolOpen: [videoFrame(22), videoFrame(34)] as const,
+  poolOpen: [frame30(22), frame30(34)] as const,
   /** He rises out of it, slow out of the pool, gathering speed, then settling. */
-  rise: [videoFrame(30), videoFrame(74)] as const,
+  rise: [frame30(30), frame30(74)] as const,
   /** After the rise, the shadow on him drains away over this long. */
   settle: 12 / 30,
   /** His eyes come on: a flash, then a steady glow. */
-  eyesAt: videoFrame(70),
+  eyesAt: frame30(70),
   /** The pool closes again, to a third of its size, and fades. */
-  poolClose: [videoFrame(86), videoFrame(110)] as const,
+  poolClose: [frame30(86), frame30(110)] as const,
   /** When the smoke and the sparks are born. */
-  smoke: [videoFrame(26), videoFrame(82)] as const,
-  motes: [videoFrame(22), videoFrame(88)] as const,
+  smoke: [frame30(26), frame30(82)] as const,
+  motes: [frame30(22), frame30(88)] as const,
   /** Before that, his master's shadow reaches along the ground to where the pool opens. */
-  reach: [videoFrame(13), videoFrame(28)] as const,
+  reach: [frame30(13), frame30(28)] as const,
 } as const;
 
 export interface IgrisRiseState {
@@ -308,9 +307,10 @@ export function igrisRise(t: number): IgrisRiseState {
 }
 
 /**
- * A sweep of shadow passing up a still character (no skeleton): behind it he is in his next pose,
- * another model (Character.tsx). `up` is when it starts and ends, in seconds since the call; it runs
- * from under his feet to over his head (-0.25 to 1.2 of his height), so his whole figure is crossed.
+ * A sweep of shadow passing up a still figure (no skeleton): behind it he is in his next pose,
+ * another model (Igris.tsx: kneeling, then standing). `up` is when it starts and ends, in seconds
+ * since the call; it runs from under his feet to over his head (-0.25 to 1.2 of his height), so his
+ * whole figure is crossed.
  */
 export interface PoseSweep {
   /** The sweep's height as a share of his height (below it he is in the next pose): under 0 and
@@ -329,42 +329,169 @@ export function poseSweep(t: number, up: readonly [number, number]): PoseSweep {
 }
 
 /**
- * ARISE: the sweep into the summoning pose (public/models/jinwoo-arise.glb), in seconds since the
- * summon started: the page shows ARISE at 1 s, and the sweep ends on the flash then (SUMMON.flashAt).
- * He keeps the pose until he is clicked, which calls up the System.
+ * His clips (public/models/jinwoo-rig.glb, made by scripts/blender/rig_character.py, whose CLIP_TIMES
+ * and ARISE_APEX these follow): one skeleton moves him from pose to pose, each change a clip of its
+ * own between two loops that hold a pose.
+ *
+ *   Idle_Loop --summon--> Idle_To_Arise --> Arise_Loop --click--> Arise_To_System --> System_Loop
+ *       ^                                                                                  |
+ *       +------------------------------- System_To_Idle <-------------closed---------------+
+ *
+ * A click while he is idle (the System closed after a call) plays Idle_To_Arise into Arise_To_System.
  */
-export const ARISE_POSE = {
-  up: [0.4, 0.95] as const,
+export const RIG = {
+  clips: {
+    idle: 'Idle_Loop',
+    toArise: 'Idle_To_Arise',
+    arise: 'Arise_Loop',
+    toSystem: 'Arise_To_System',
+    system: 'System_Loop',
+    toIdle: 'System_To_Idle',
+  },
+  /** Idle_To_Arise's length (s), and when in it his hand opens at the end of the thrust: the shout's
+   *  word (the page shows ARISE then: the summon starts the clip). */
+  ariseS: 1.3,
+  apex: 1.0,
+  /** A summon seen later than this after it started (his model was still loading) plays the gesture
+   *  from its start instead of from where the shout is (s). */
+  lateS: 0.25,
+  /** Seconds over which the pose blends into a gesture from the loop it leaves, and from a gesture's
+   *  last frame into the loop that holds it. */
+  blendIn: 0.2,
+  blendOut: 0.25,
+  /** His eyes flare (director.arise) as the hand thrusts out (seconds into Idle_To_Arise), stay lit
+   *  while the hand is up, and go out as it lowers (seconds into System_To_Idle). */
+  flareUp: [0.55, 1.0] as const,
+  flareDown: [0.0, 0.8] as const,
 } as const;
 
-export interface ArisePoseState extends PoseSweep {
-  /** 0..1: how much his eyes flare: up with the sweep, then held. */
-  flare: number;
-}
+/** Where his clips are: a loop that holds a pose, or the gesture that leads to one. */
+export type RigState = keyof typeof RIG.clips;
 
-export function arisePose(t: number): ArisePoseState {
-  const p = poseSweep(t, ARISE_POSE.up);
-  return { ...p, flare: p.progress };
+/** The gestures (played once; when one has played through, the loop it leads to takes over). */
+export function isGesture(state: RigState): boolean {
+  return state === 'toArise' || state === 'toSystem' || state === 'toIdle';
 }
 
 /**
- * The System: the sweep into him holding his phone out (public/models/jinwoo-system.glb), in
- * seconds since he was clicked after ARISE. The phone's screen comes on as the sweep passes it.
+ * The state his clips go to next. `ariseDue`: the summon has started and ARISE has not been played
+ * for it yet. `system`: the System is wanted open (clicked, not yet closed). `done`: the gesture
+ * playing has played through (ignored in a loop).
  */
-export const SYSTEM_POSE = {
-  up: [0.05, 0.75] as const,
+export function nextRigState(state: RigState, ariseDue: boolean, system: boolean, done: boolean): RigState {
+  switch (state) {
+    case 'idle':
+      return ariseDue || system ? 'toArise' : 'idle';
+    case 'toArise':
+      return done ? (system ? 'toSystem' : 'arise') : 'toArise';
+    case 'arise':
+      return system ? 'toSystem' : 'arise';
+    case 'toSystem':
+      return done ? (system ? 'system' : 'toIdle') : 'toSystem';
+    case 'system':
+      return system ? 'system' : 'toIdle';
+    case 'toIdle':
+      return done ? (system ? 'toArise' : 'idle') : 'toIdle';
+  }
+}
+
+/** How much his eyes flare (director.arise, 0..1) in `state`, `t` seconds into its clip. */
+export function rigFlare(state: RigState, t: number): number {
+  switch (state) {
+    case 'idle':
+      return 0;
+    case 'toArise':
+      return smoothstep(RIG.flareUp[0], RIG.flareUp[1], t);
+    case 'toIdle':
+      return 1 - smoothstep(RIG.flareDown[0], RIG.flareDown[1], t);
+    default:
+      return 1;
+  }
+}
+
+/**
+ * The burst from his open hand at ARISE (AriseBurst.tsx), when the summon's Idle_To_Arise reaches
+ * RIG.apex: two rings of light expanding from where his palm is (the second a little later and
+ * softer), a flash in the palm, and sparks thrown outward. What the summon was rendered with at the
+ * thrust (shock_rings, palm_glow, sparks_and_embers in scripts/blender/summon.py), live and from his
+ * left hand. In seconds since the burst; sizes in metres.
+ */
+export const ARISE_BURST = {
+  /** Each ring: when it starts, how long it grows (fast, then slowing) and fades, how bright. */
+  rings: [
+    { delay: 0, seconds: 0.4, strength: 1 },
+    { delay: 0.1, seconds: 0.4, strength: 0.35 },
+  ],
+  /** The rings' radius as they start and as they end. */
+  radius: [0.012, 0.96] as const,
+  /** The flash in the palm: at its brightest at once, gone by then. */
+  flashS: 0.65,
+  /** The sparks: born over `emitS`, each living a while in `life`, thrown at `speed` (m/s), slowed by `drag` (1/s). */
+  sparks: { emitS: 0.1, life: [0.57, 0.77] as const, speed: [3, 7] as const, drag: 3.2 },
+  /** Everything is over by then. */
+  endS: 0.9,
 } as const;
 
-export function systemPose(t: number): PoseSweep {
-  return poseSweep(t, SYSTEM_POSE.up);
+export interface AriseBurstState {
+  /** Each ring's radius (metres) and how strongly it shows (0..1). */
+  rings: { radius: number; opacity: number }[];
+  /** The palm's flash, 0..1. */
+  flash: number;
+  /** Whether anything shows at all. */
+  on: boolean;
+}
+
+/** Where the burst is `s` seconds after it went off (before: nothing). */
+export function ariseBurst(s: number): AriseBurstState {
+  const B = ARISE_BURST;
+  const on = s >= 0 && s < B.endS;
+  const [r0, r1] = B.radius;
+  const rings = B.rings.map((ring) => {
+    const u = (s - ring.delay) / ring.seconds;
+    if (!on || u < 0 || u >= 1) return { radius: 0, opacity: 0 };
+    const grow = 1 - (1 - u) ** 3;
+    // At its brightest as it starts, three quarters of that a quarter of the way out, gone at the end.
+    const fade = u < 0.25 ? 1 - u : 0.75 * (1 - (u - 0.25) / 0.75);
+    return { radius: r0 + (r1 - r0) * grow, opacity: ring.strength * fade };
+  });
+  const flash = on && s < B.flashS ? Math.exp(-10 * s) * (1 - s / B.flashS) : 0;
+  return { rings, flash, on };
+}
+
+/**
+ * The System, in seconds since Arise_To_System started (director.systemOpenAt), which a click on
+ * him after ARISE plays: his hand turns over and comes up palm up between 0.5 s and 1 s into it,
+ * and the shadow's energy gathers at his palm as it turns (PalmEnergy.tsx), over which the System's
+ * profile window materialises as the palm comes up (SystemProfileWindow.tsx, drawn by the page).
+ * Closed, the energy fades over `fadeS` as System_To_Idle lowers the hand.
+ */
+export const SYSTEM_OPEN = {
+  /** The energy gathers in over this span, then swirls there. */
+  gather: [0.35, 1.1] as const,
+  /** The window comes in from here (the page's own materialising takes it on from there). */
+  windowAt: 0.85,
+  fadeS: 0.5,
+} as const;
+
+export interface SystemOpenState {
+  /** 0..1: how far the energy has gathered. */
+  gather: number;
+  /** Whether the window is to be shown (it materialises from then). */
+  window: boolean;
+}
+
+/** Where the System's opening is at `t` seconds since Arise_To_System started (before 0: nothing). */
+export function systemOpen(t: number): SystemOpenState {
+  const [g0, g1] = SYSTEM_OPEN.gather;
+  return { gather: t < 0 ? 0 : smoothstep(g0, g1, t), window: t >= SYSTEM_OPEN.windowAt };
 }
 
 /**
  * Igris's stand. He rises kneeling (IGRIS_RISE, the kneeling model) and keeps kneeling until his
  * master calls up the System (director.systemAt). Then, in seconds since that: he stirs (his eyes
  * flare, the shadow gathers at his feet), a sweep of shadow passes up him (poseSweep) and behind it
- * he is standing, his aura surges with it and settles, and he looks over at the phone before
- * turning back to the viewer.
+ * he is standing, his aura surges with it and settles, and he looks over at the System's window
+ * before turning back to the viewer.
  */
 export const IGRIS_STAND = {
   /** The stir, until the sweep starts. */
@@ -376,7 +503,7 @@ export const IGRIS_STAND = {
   /** The burst of shadow at his feet as he comes up, dying away over `burstS`. */
   burstAt: 0.55,
   burstS: 0.7,
-  /** The glance toward the phone: turning from here, held until, back by (seconds). */
+  /** The glance toward the System's window: turning from here, held until, back by (seconds). */
   attend: [1.3, 2.6, 4.0] as const,
 } as const;
 
@@ -387,7 +514,7 @@ export interface IgrisStandState extends PoseSweep {
   surge: number;
   /** 0..1: the burst of shadow at his feet. */
   burst: number;
-  /** 0..1: how far he is turned toward the phone. */
+  /** 0..1: how far he is turned toward the System's window. */
   attend: number;
 }
 

@@ -53,7 +53,7 @@ export interface ShadowSoldier {
 }
 
 /** The soldiers whose models a card can show live (src/app/components/army/SoldierModel.tsx). */
-export type SoldierModelName = 'sovereign' | 'archmage' | 'warlord' | 'colossus';
+export type SoldierModelName = 'sovereign' | 'archmage' | 'warlord' | 'colossus' | 'reaper' | 'voidflame' | 'knight';
 
 export interface CareerRole {
   id: string;

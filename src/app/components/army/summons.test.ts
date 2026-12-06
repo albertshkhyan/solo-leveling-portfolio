@@ -5,6 +5,7 @@ import { allSoldiers, shadowArmy } from '@/data/shadowArmy';
 import { careerData } from '@/data/career';
 import { projects } from '@/data/projects';
 import { SUMMONS, activeSummons, summonSpec, type SummonSlot } from './summons';
+import { boundsWidth } from './formation';
 import { SYMBOL_CELLS, SYMBOL_ICONS } from './symbolIcons';
 import { emergeStart } from './armyTimeline';
 
@@ -34,18 +35,28 @@ describe('the army (summons.ts)', () => {
         expect(soldier.model).toBeUndefined();
       }
     }
-    // Mobile Engineering and Testing & Quality wait for their models.
-    expect(summonSpec(2).body.kind).toBe('pending');
-    expect(summonSpec(7).body.kind).toBe('pending');
+    // Mobile Engineering is the Crimson Winged Reaper, Testing & Quality the Voidflame Titan.
+    expect(summonSpec(2).body).toEqual({ kind: 'model', model: 'reaper' });
+    expect(summonSpec(7).body).toEqual({ kind: 'model', model: 'voidflame' });
   });
 
-  it('summons only those with a body in production, and the stand-ins too in development', () => {
+  it('shows each soldier with a model in his own picture on his card, as the model fades in over it', () => {
+    for (const soldier of allSoldiers) if (soldier.model) expect(soldier.image, soldier.name).toBeDefined();
+  });
+
+  it('summons every card in production, now that each has its body', () => {
     const prod = activeSummons(false);
-    expect(prod.map((a) => a.spec.slot)).toEqual([1, 3, 4, 5, 6]);
+    expect(prod.map((a) => a.spec.slot)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(prod.every((a) => !a.placeholder)).toBe(true);
-    const dev = activeSummons(true);
+    expect(activeSummons(true).every((a) => !a.placeholder)).toBe(true);
+  });
+
+  it('raises a card still waiting for its model in development only, as a stand-in', () => {
+    const waiting = SUMMONS.map((s) => (s.slot === 2 ? { ...s, body: { kind: 'pending' } as const } : s));
+    expect(activeSummons(false, waiting).map((a) => a.spec.slot)).toEqual([1, 3, 4, 5, 6, 7]);
+    const dev = activeSummons(true, waiting);
     expect(dev.map((a) => a.spec.slot)).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(dev.filter((a) => a.placeholder).map((a) => a.spec.slot)).toEqual([2, 7]);
+    expect(dev.filter((a) => a.placeholder).map((a) => a.spec.slot)).toEqual([2]);
   });
 
   it('keeps the drafts apart: flagged on their cards, off the Skills section in production', () => {
@@ -93,13 +104,19 @@ describe('the army (summons.ts)', () => {
       expect(spec.labelAnchor[1], `slot ${spec.slot}`).toBeGreaterThanOrEqual(top - 0.05);
       expect(spec.circleRadius).toBeGreaterThan(0);
       expect(spec.aura).toMatch(/^#[0-9a-f]{6}$/i);
+      // Phones may fit it by a narrower width than its bounds' (long wings then pass the screen's edges),
+      // never a wider one.
+      if (spec.carouselWidth !== undefined) {
+        expect(spec.carouselWidth, `slot ${spec.slot}`).toBeGreaterThan(0);
+        expect(spec.carouselWidth, `slot ${spec.slot}`).toBeLessThan(boundsWidth(spec.bounds));
+      }
     }
   });
 
   it('raises them in turn, one at a time', () => {
     const starts = SUMMONS.map((s) => emergeStart(s));
     expect(new Set(starts).size).toBe(starts.length);
-    // Igris (in the video and the live scene alike) rises with the word.
+    // Igris rises with the word.
     expect(summonSpec(3).emergeAfter).toBe(0);
   });
 

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { INTRO, impactEnvelope } from './choreography';
 import { HERO, HERO_LOOK } from './hero';
 import { EMBER_RED, KAMISH_RED, SHADOW_BLUE, type Director } from './director';
-import { NOISE_GLSL, UV_VERT } from './glsl';
+import { UV_VERT } from './glsl';
 import type { Stage } from './layout';
 
 export interface StageRef {
@@ -21,78 +21,61 @@ const GROUND_SIZE = 2400;
 const FLOOR = HERO.env.floor;
 
 /**
- * The ground's material: dark stone, the floor tile repeated over it (once it has loaded), and the
- * cracks painted into the tile glowing cyan: found by their colour (red well above green), since
- * the download's emission map is empty. Over it, puddles of wet stone (a noise pattern in world
- * metres): darker and glossy, so the rim lights glint in them, catching the sky at a grazing angle
- * and the blurred glow of the cracks nearby. `userData.glow` is the cracks' strength, set each frame.
+ * The ground's material: the floor tile's grey stone, lit by the scene, repeated over the ground
+ * once it has loaded (until then plain stone of its average colour). The ember cracks painted into
+ * the tile glow in their own orange: found by their colour (red well above green), since the
+ * download's emission map is empty. As the army rises they cool to the shadows' blue, as bright as
+ * they were. `userData.glow` is the cracks' strength and `userData.cool` (0..1) how far they have
+ * cooled, both set each frame.
  */
 function createFloorMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: '#0a0d1a', roughness: 0.97, metalness: 0 });
-  const W = FLOOR.wet;
+  const plain = new THREE.Color(FLOOR.plain).multiplyScalar(FLOOR.lift);
+  const m = new THREE.MeshStandardMaterial({ color: plain, roughness: 0.97, metalness: 0 });
   const uniforms = {
     uEmberGlow: { value: 0 },
-    uGlowColor: { value: new THREE.Color(FLOOR.glowColor) },
-    uWetLo: { value: 1 - W.coverage },
-    uWetScale: { value: W.scale },
-    uGloss: { value: W.gloss },
-    uSheen: { value: W.sheen },
-    uSheenColor: { value: new THREE.Color(W.sheenColor) },
-    uCrackWet: { value: W.crackGlow },
+    uCool: { value: 0 },
+    uCoolColor: { value: SHADOW_BLUE.clone() },
   };
   m.userData.glow = uniforms.uEmberGlow;
+  m.userData.cool = uniforms.uCool;
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFloorWorld;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvFloorWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
         uniform float uEmberGlow;
-        uniform vec3 uGlowColor;
-        uniform float uWetLo;
-        uniform float uWetScale;
-        uniform float uGloss;
-        uniform float uSheen;
-        uniform vec3 uSheenColor;
-        uniform float uCrackWet;
-        varying vec3 vFloorWorld;
-        ${NOISE_GLSL}
-        float floorWet() {
-          vec2 p = vFloorWorld.xz * uWetScale;
-          float n = fbm(p + fbm(p * 2.3) * 0.6);
-          return smoothstep(uWetLo, uWetLo + 0.1, n);
-        }`
+        uniform float uCool;
+        uniform vec3 uCoolColor;`
       )
       .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-        float wet = floorWet();
-        roughnessFactor = mix(roughnessFactor, uGloss, wet);
-        diffuseColor.rgb *= mix(1.0, 0.4, wet);`
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        vec3 ember = vec3(0.0);
+        float hot = 0.0;
+        #ifdef USE_MAP
+          ember = sampledDiffuseColor.rgb;
+          hot = smoothstep(0.06, 0.25, ember.r - ember.g * 1.4);
+          // Cooled, the cracks lose their painted orange too, to their faintest edges: grey stone
+          // of the same brightness.
+          float warm = smoothstep(0.0, 0.1, ember.r - ember.g * 1.4);
+          float stone = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(stone), warm * uCool);
+        #endif`
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        #ifdef USE_MAP
-          vec3 ember = texture2D(map, vMapUv).rgb;
-          float hot = smoothstep(0.06, 0.25, ember.r - ember.g * 1.4);
-          // The same cracks, blurred (a coarse mip): their light spread over the wet stone round them.
-          vec3 soft = texture2D(map, vMapUv, 4.0).rgb;
-          float spread = smoothstep(0.02, 0.12, soft.r - soft.g * 1.3);
-          totalEmissiveRadiance += uGlowColor * uEmberGlow * (hot + spread * wet * uCrackWet);
-        #endif
-        float grazing = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 4.0);
-        totalEmissiveRadiance += uSheenColor * uSheen * wet * (0.15 + grazing);`
+        // Cooled: the shadows' blue, as bright as the ember's own colour was.
+        vec3 cooled = uCoolColor * max(ember.r, max(ember.g, ember.b));
+        totalEmissiveRadiance += mix(ember, cooled, uCool) * hot * uEmberGlow;`
       );
   };
-  m.customProgramCacheKey = () => 'floor-wet-v1';
+  m.customProgramCacheKey = () => 'floor-ember-v2';
   return m;
 }
 
-/** Dark ground plane under the character's boots, plus the dragon's contact shadow. */
+/** The stone floor under the character's boots, plus the dragon's contact shadow. */
 export function Ground({ director, stage }: { director: Director; stage: StageRef }) {
   const ground = useRef<THREE.Mesh>(null);
   const shadow = useRef<THREE.Mesh>(null);
@@ -108,8 +91,8 @@ export function Ground({ director, stage }: { director: Director; stage: StageRe
       map.repeat.setScalar(GROUND_SIZE / FLOOR.tile);
       map.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
       floor.map = map;
-      // Lifted from the plain dark, so the stones show through it.
-      floor.color.set(FLOOR.color);
+      // The tile's own colours, lifted as the plain stone was.
+      floor.color.setScalar(FLOOR.lift);
       floor.needsUpdate = true;
     });
     return () => {
@@ -141,7 +124,8 @@ export function Ground({ director, stage }: { director: Director; stage: StageRe
     if (!s) return;
     if (ground.current) ground.current.position.y = s.groundY;
     const impact = director.introSkipped ? 0 : impactEnvelope(director.time + director.introOffset);
-    floor.userData.glow.value = (FLOOR.glow + impact * FLOOR.impactGlow) * director.fadeIn * (1 - director.shadow * 0.7);
+    floor.userData.glow.value = (FLOOR.glow + impact * FLOOR.impactGlow) * director.fadeIn;
+    floor.userData.cool.value = director.shadow;
     if (shadow.current) {
       const span = director.dragonSpan;
       const w = director.footprint;

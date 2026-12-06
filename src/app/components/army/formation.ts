@@ -23,7 +23,7 @@ export const FORMATION = {
   fill: 0.94,
   fit: [0.72, 1.2] as const,
   /** Neighbours whose depths differ by more than `tuckDepth` may stand this share of their width behind each other. */
-  tuck: 0.14,
+  tuck: 0.3,
   tuckDepth: 0.4,
   /** The widest gap kept between neighbours (screen metres). */
   maxGap: 0.12,

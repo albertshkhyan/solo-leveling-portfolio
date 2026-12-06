@@ -120,6 +120,79 @@ SHADOWS = {
         },
         'portrait': {'look': (0.1, 0.65), 'distance': 1.7},   # his head
     },
+    # The Crimson Winged Reaper: horned and spined, in dark plate lined with crimson, red eyes, and
+    # four long wings like an insect's, hovering with his toes pointed down: the "Mobile Engineering"
+    # card (soldier 2). His crimson is darker than his plate, so no band of the texture can lift it
+    # alone: his edges and rim are drawn in it instead, his shadow side is wine rather than violet,
+    # and his wings, the lightest of him, glow. His wings make him wider than a card's box: it shows
+    # him at about 70% of its height.
+    'reaper': {
+        'faces': 50000,
+        'ink': 0.45,
+        'scale': 1.2,
+        'card': {
+            'yaw': 0.0,
+            'body': 0.28,
+            'shade': (0.07, 0.03, 0.08),
+            'lift': ((0.08, 0.22), 0.8),   # his wings, and the bone of his horns and claws
+            'bright': None,
+            'edge': (1.0, 0.1, 0.16),
+            'edge_strength': 1.8,
+            'bloom': (0.9, 0.7),
+            'rim': (1.0, 0.15, 0.25),
+            'rim_at': (0.86, 0.95),
+            'rim_strength': 1.0,
+        },
+        'portrait': {'look': (0.03, 0.47), 'distance': 2.0},   # his eyes, and the horns over them
+    },
+    # The Voidflame Titan: a giant standing tall in black plate edged like scales, a pale horned skull
+    # for a face with red eyes, under a crown of violet fire, more of it streaming from his shoulders
+    # and forearms, and a lavender glow through his chest: the "Testing & Quality" card (soldier 7),
+    # and its summon in the hero. Half his texture is that violet: only its lighter half is lifted, so
+    # the fire glows and the plate between stays dark.
+    'voidflame': {
+        'faces': 50000,
+        'ink': 0.45,
+        'scale': 1.2,
+        'card': {
+            'yaw': 0.0,
+            'body': 0.3,
+            'shade': (0.06, 0.05, 0.13),
+            'lift': ((0.15, 0.45), 0.3),   # his fire and his chest
+            'bright': None,                # his skull is pale already: lifted, it goes white
+            'edge': (0.75, 0.6, 1.0),
+            'edge_strength': 0.9,
+            'bloom': (0.6, 0.45),
+            'rim': (0.55, 0.38, 1.0),
+            'rim_at': (0.86, 0.95),
+            'rim_strength': 0.6,
+        },
+        'portrait': {'look': (0.0, 0.69), 'distance': 1.7},   # his skull, under the fire
+    },
+    # The Azure Shadow Knight: a knight in near-black plate veined with blue light, a horned helm with
+    # a long red plume streaming to his left, and a tattered cape spread behind him like wings: the
+    # "Backend & APIs" card (soldier 3), whose summon in the hero is Igris, as the knight on its first
+    # painting was. His texture's red (the plume) is lifted only a little, so it stays a deep red
+    # rather than burning pink, and its brightest blue, the light in his chest and visor, glows.
+    'knight': {
+        'faces': 50000,
+        'ink': 0.45,
+        'scale': 1.2,
+        'card': {
+            'yaw': 0.0,
+            'body': 0.32,
+            'shade': (0.04, 0.05, 0.14),
+            'lift': ((0.1, 0.2), 0.3),     # his plume (and the lightest of his plate)
+            'bright': ((0.2, 0.35), 1.2),  # the light in his chest and visor
+            'edge': (0.55, 0.85, 1.0),
+            'edge_strength': 1.2,
+            'bloom': (0.9, 0.7),
+            'rim': (0.35, 0.6, 1.0),
+            'rim_at': (0.86, 0.95),
+            'rim_strength': 0.9,
+        },
+        'portrait': {'look': (0.0, 0.7), 'distance': 1.8},
+    },
 }
 
 CARD_HEIGHT = 900            # px, as the cards' other pictures

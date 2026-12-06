@@ -1,7 +1,7 @@
 """
 Stands the hero's model squarely on both feet, and bakes that into the mesh.
 
-The Meshy sculpt (public/models/jinwoo.glb, built by wanderer.py: one still mesh, no skeleton) is
+The Meshy sculpt (wanderer.py's jinwoo.glb: one still mesh, no skeleton) is
 caught mid-step: his left leg crosses in behind the right, its shoe off the ground with the heel
 up and the toe down, and the right heel is raised too. Here the model is given the summon scene's
 skeleton for a moment (summon_scene.build_character: the same weights, the legs cut free of the
@@ -24,7 +24,8 @@ Run it on the model as wanderer.py makes it (the original, mid-step), never on i
   blender -b --factory-startup --python scripts/blender/stand_pose.py -- SCULPT.glb OUT_DIR [review]
 
 Writes OUT_DIR/jinwoo.glb (pack it: node scripts/models/pack-glb.mjs OUT_DIR/jinwoo.glb
-public/models/jinwoo.glb) and OUT_DIR/jinwoo-poster.png (cwebp as in README.md), and with `review`
+sources/models/jinwoo.glb, the model rig_character.py rigs) and OUT_DIR/jinwoo-poster.png (the
+website's poster is the rigged model's, from rig_character.py `poster`), and with `review`
 front, side and back views of the legs before and after to OUT_DIR/review/. The log ends with:
 
   FRAME {...}       for HERO.character.frame

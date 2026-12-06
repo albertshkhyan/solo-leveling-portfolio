@@ -1,11 +1,13 @@
 """
-Assembles the Blender scene for the SUMMON sequence (scripts/blender/summon.py) from the website's
-own models, so the video shows exactly what the page shows:
+Assembles the Blender scene for the SUMMON sequence (scripts/blender/summon.py) from the hero's
+models. The website does not play that video: its summon is live, on the one rigged character
+(rig_character.py, which takes this scene's cuts and weight rules for his body). The scene still
+places the dragon and Igris for the page: summon.py prints their DRAGON and IGRIS lines.
 
-  - the character, public/models/jinwoo.glb (the Meshy "Shadowblade Wanderer", which ships without a
+  - the character, sources/models/jinwoo.glb (the Meshy "Shadowblade Wanderer", which ships without a
     skeleton): given a skeleton here, in this .blend only (BONES below; automatic weights, then
     corrected by region and by the texture's colours: the sword is rigid on the right hand, the
-    legs never follow the coat). The website's file is not changed.
+    legs never follow the coat). The file is not changed.
   - the dragon, public/models/red-dragon.glb, rig untouched, held in its 'guard' clip pose (the pose
     the page shows once it has landed), placed behind him and to the left.
   - Igris, public/models/igris.glb (scripts/blender/igris.py), standing behind him on the camera's
@@ -23,7 +25,7 @@ import numpy as np
 from mathutils import Vector, Matrix
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CHARACTER_GLB = os.path.join(REPO, 'public', 'models', 'jinwoo.glb')
+CHARACTER_GLB = os.path.join(REPO, 'sources', 'models', 'jinwoo.glb')
 DRAGON_GLB = os.path.join(REPO, 'public', 'models', 'red-dragon.glb')
 IGRIS_GLB = os.path.join(REPO, 'public', 'models', 'igris.glb')
 # He rises kneeling (scripts/blender/igris_kneel.py) and stands only when the System is called, on

@@ -79,7 +79,7 @@ ROAR_PEAK = 58
 SETTLE = (90, 120)
 
 # --- the effects (the values to tweak)
-# The left share of the frame kept empty for the page's text (clearLeft in summonVideo.ts): no
+# The left share of the frame kept empty for the page's text (where its text column falls): no
 # mesh crosses it, and the effects fade in over LEFT_FADE to its right.
 LEFT_FREE = 0.46
 LEFT_FADE = 0.05
@@ -140,7 +140,7 @@ SHADOW_VIOLET = (0.2, 0.107, 1.0)   # the page's #7b5cff (linear)
 EYE_BLUE = (0.09, 0.56, 1.0)        # the page's #55c6ff (linear), as the character's eyes
 
 # The site's poster window round the character (HERO.character.frame in src/app/components/dragon/hero.ts):
-# metres from the point between his feet. `render` prints where it falls in the frame, for summonVideo.ts.
+# metres from the point between his feet. `render` prints where it falls in the frame.
 POSTER_WINDOW = (-0.7242, 0.65, -0.1193, 2.2198)   # left, right, bottom, top
 
 RED = (1.0, 0.12, 0.05)
@@ -1650,7 +1650,7 @@ def poster_window():
     center_x = sum(c.x for c in corners) / 4
     top = 1 - max(c.y for c in corners)
     bottom = 1 - min(c.y for c in corners)
-    log(f'POSTER WINDOW (for src/app/components/summonVideo.ts): '
+    log(f'POSTER WINDOW (where a render lines up with the poster on the page): '
         f'{{ centerX: {center_x:.3f}, top: {top:.4f}, bottom: {bottom:.4f} }}')
 
 

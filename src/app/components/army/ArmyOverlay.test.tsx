@@ -5,7 +5,7 @@ import type { SceneApi } from '../dragon/DragonScene';
 import { ArmyOverlay, roleOf, summonTechnologies, type ArmyOverlayProps } from './ArmyOverlay';
 import { createArmyDom } from './armyDom';
 import { carouselStepPx } from './carousel';
-import { activeSummons, type SummonSlot } from './summons';
+import { SUMMONS, activeSummons, type SummonSlot } from './summons';
 import { allSoldiers } from '@/data/shadowArmy';
 
 /** Where the fake scene finds each summon across the page (CSS px). */
@@ -14,7 +14,7 @@ function pick(x: number): SummonSlot | null {
   if (x < 200) return 6; // AI Engineering (a draft)
   if (x < 300) return 3; // Backend & APIs (Igris)
   if (x < 400) return 4; // System Architecture
-  if (x < 450) return 7; // Testing & Quality (a draft, its model to come)
+  if (x < 450) return 7; // Testing & Quality (a draft)
   return null;
 }
 
@@ -235,10 +235,20 @@ describe('ArmyOverlay: its windows', () => {
     const dialog = screen.getByRole('dialog', { name: 'Testing & Quality' });
     expect(within(dialog).getByText('Draft')).toBeInTheDocument();
     expect(dialog).toHaveTextContent('This card is still being written');
-    expect(dialog).toHaveTextContent('Its figure is a stand-in until its model is made.');
+    // Its figure is its own model (the Titan), not a stand-in.
+    expect(dialog).not.toHaveTextContent('stand-in');
     expect(dialog).toHaveTextContent('Cypress');
     expect(dialog).toHaveTextContent('MooMovesYou');
     expect(within(dialog).queryByRole('button', { name: 'Full card' })).toBeNull();
+  });
+
+  it('says a stand-in is one, for a card still waiting for its model (development only)', () => {
+    const waiting = SUMMONS.map((s) => (s.slot === 7 ? { ...s, body: { kind: 'pending' } as const } : s));
+    render(<Harness summons={activeSummons(true, waiting)} />);
+    moveTo(420);
+    expect(label()).toHaveTextContent('Model to come');
+    clickAt(420);
+    expect(screen.getByRole('dialog', { name: 'Testing & Quality' })).toHaveTextContent('Its figure is a stand-in until its model is made.');
   });
 });
 

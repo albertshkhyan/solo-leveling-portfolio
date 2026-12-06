@@ -18,10 +18,12 @@ import { Mist } from './Mist';
 import { Environment } from './Environment';
 import { Foreground } from './Foreground';
 import { Character, CHARACTER_MODEL_URL } from './Character';
+import { AriseBurst } from './AriseBurst';
 import { Igris } from './Igris';
 import { ShadowReach } from './ShadowReach';
 import { ChargeUp } from './Charge';
 import { createDirector, type Director } from './director';
+import type { SystemDom } from './systemDom';
 import { ShadowArmy, type ArmyDom, type ArmyPicker } from '../army/ShadowArmy';
 import { activeSummons, type SummonSlot } from '../army/summons';
 import { CAMERA_FOV, CAMERA_PITCH, CAMERA_Z, containedImageRect, createBaseCamera, toNdc, type StageLayout } from './layout';
@@ -61,18 +63,16 @@ export interface DragonSceneProps {
   skipIntro?: boolean;
   /** Called once the entrance is over (played to the end, skipped, or not played at all). */
   onIntroEnd?: () => void;
-  /** Hides the dragon and the character (and what hangs off them), leaving the storm, while
-   *  something else plays them: the pre-rendered summon video. */
-  actorsHidden?: boolean;
-  /** Igris: not summoned ('down'), rising out of his pool from now on ('rise': the live summon), or
-   *  already standing ('up': the summon video played his rise). */
+  /** Igris: not summoned ('down'), or rising out of his pool from now on ('rise': the summon). */
   igris?: IgrisCall;
   /** Summon is being charged (pointed at, held down or focused): the scene gathers itself (HERO.charge). */
   charging?: boolean;
-  /** The character has been clicked after ARISE: he changes into the System pose, his phone out. */
+  /** The character has been clicked after ARISE and the System is open: the energy gathers at his palm. */
   system?: boolean;
-  /** Called once the System's status window is fully drawn on his phone. */
+  /** Called when the System's profile window is to come in beside his palm. */
   onSystemOpened?: () => void;
+  /** The System's profile window on the page, which the scene keeps placed beside his palm. */
+  systemDom?: RefObject<SystemDom>;
   /** An element to lay over Igris once he stands (the click that opens his status): the scene keeps its box over him. */
   igrisTarget?: RefObject<HTMLElement>;
   /** Called once Igris has stood up and can be clicked. */
@@ -92,7 +92,7 @@ export interface DragonSceneProps {
 
 export type ArmyCall = 'none' | 'called' | 'summoned';
 
-export type IgrisCall = 'down' | 'rise' | 'up';
+export type IgrisCall = 'down' | 'rise';
 
 /** Who can be clicked in the scene. */
 export type Actor = 'jinwoo' | 'igris';
@@ -196,11 +196,11 @@ export default function DragonScene({
   onCharacterReady,
   skipIntro,
   onIntroEnd,
-  actorsHidden = false,
   igris = 'down',
   charging = false,
   system = false,
   onSystemOpened,
+  systemDom,
   igrisTarget,
   onIgrisStood,
   sceneApi,
@@ -253,17 +253,12 @@ export default function DragonScene({
   }, [armyLoad, characterDrawn, army, charging, withDragon]);
 
   useEffect(() => {
-    director.actorsHidden = actorsHidden;
-  }, [actorsHidden, director]);
-
-  useEffect(() => {
     if (army !== 'none') director.armyCalled = true;
     if (army === 'summoned' && director.armyAt === null) director.armyAt = director.time;
   }, [army, director]);
 
   useEffect(() => {
     if (igris === 'down') director.igrisAt = null;
-    else if (igris === 'up') director.igrisAt = -Infinity;
     else if (director.igrisAt === null) director.igrisAt = director.time;
   }, [igris, director]);
 
@@ -352,7 +347,8 @@ export default function DragonScene({
         {sceneApi && <SceneBridge api={sceneApi} picker={armyPicker} director={director} />}
         <Suspense fallback={null}>
           <Atmosphere director={director} reducedMotion={reducedMotion} />
-          <Sky director={director} />
+          {/* The moon in it: where the world behind the dragon is. */}
+          <Sky director={director} moon={envOn && characterDrawn} />
           <Lightning director={director} />
           {sunOn && <Sun director={director} stage={stage} />}
           <Ground director={director} stage={stage} />
@@ -363,7 +359,6 @@ export default function DragonScene({
               <Environment director={director} stage={stage} />
             </Suspense>
           )}
-          {/* The dragon stays through the summon video, which does not draw one. */}
           {withDragon ? (
             <group>
               <Dragon
@@ -400,38 +395,39 @@ export default function DragonScene({
           )}
           {/* His own Suspense: the storm does not wait for his model, and his poster shows until it is in. */}
           <Suspense fallback={null}>
-            <group visible={!actorsHidden}>
-              <Character
-                director={director}
-                summoned={summoned}
-                system={system}
-                onSystemOpened={onSystemOpened}
-                stage={stage}
-                baseCamera={baseCamera}
-                reducedMotion={reducedMotion}
-                onFirstFrame={() => {
-                  setCharacterDrawn(true);
-                  onCharacterReady?.();
-                }}
-              />
-            </group>
+            <Character
+              director={director}
+              system={system}
+              onSystemOpened={onSystemOpened}
+              systemDom={systemDom}
+              stage={stage}
+              baseCamera={baseCamera}
+              reducedMotion={reducedMotion}
+              onFirstFrame={() => {
+                setCharacterDrawn(true);
+                onCharacterReady?.();
+              }}
+            />
           </Suspense>
+          {/* The burst from his open hand at ARISE (his clip sets it off). */}
+          <AriseBurst
+            director={director}
+            count={isNarrow ? HERO.character.burst.sparksNarrow : HERO.character.burst.sparks}
+            reducedMotion={reducedMotion}
+          />
           {characterDrawn && (
             <Suspense fallback={null}>
-              <group visible={!actorsHidden}>
-                <ShadowReach director={director} stage={stage} baseCamera={baseCamera} reducedMotion={reducedMotion} />
-                <Igris
-                  director={director}
-                  stage={stage}
-                  layout={layout}
-                  baseCamera={baseCamera}
-                  reducedMotion={reducedMotion}
-                  highQuality={highQuality && !isNarrow}
-                  target={igrisTarget}
-                  onStood={onIgrisStood}
-                  actorsHidden={actorsHidden}
-                />
-              </group>
+              <ShadowReach director={director} stage={stage} baseCamera={baseCamera} reducedMotion={reducedMotion} />
+              <Igris
+                director={director}
+                stage={stage}
+                layout={layout}
+                baseCamera={baseCamera}
+                reducedMotion={reducedMotion}
+                highQuality={highQuality && !isNarrow}
+                target={igrisTarget}
+                onStood={onIgrisStood}
+              />
             </Suspense>
           )}
           {/* Rock spires and crystals framing the bottom corners, in front of everything. */}

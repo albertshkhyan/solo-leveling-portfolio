@@ -24,15 +24,21 @@ export interface Director {
   flashBig: boolean;
   /** 0..1 red Kamish → blue shadow soldier. */
   shadow: number;
-  /** Scene time Igris's rise started (the summon), -Infinity once he is standing without having
-   *  risen here (the summon video played it), or null while he has not been summoned. */
+  /** Scene time Igris's rise started (the summon), or null while he has not been summoned. */
   igrisAt: number | null;
   /** Scene time the summon started (the shout, the gesture), or null before it. */
   summonAt: number | null;
   /** 0..1: the flare of ARISE on the character (his eyes and their trail), with his gesture. */
   arise: number;
-  /** Scene time the System was called up (he was clicked after ARISE and his phone model was in), or null before. */
+  /** The burst from his open hand at ARISE (AriseBurst.tsx, ARISE_BURST): the scene time it went off
+   *  (null before), where (world), and the world's units per metre there. */
+  ariseBurstAt: number | null;
+  ariseBurstPoint: THREE.Vector3;
+  ariseBurstScale: number;
+  /** Scene time the System was first called up (he was clicked after ARISE), or null before: Igris stands then. */
   systemAt: number | null;
+  /** Scene time the System's window was last opened (SYSTEM_OPEN), or null while it is closed. */
+  systemOpenAt: number | null;
   /** World position of the point between Igris's feet: where he stands, or will rise. */
   igrisFeet: THREE.Vector3;
   /** Summon is being charged (pointed at, held or focused), and how far the charge has built
@@ -95,8 +101,6 @@ export interface Director {
   igrisPlaneX: number;
   igrisStand: number;
   igrisShown: boolean;
-  /** The live actors are hidden while the summon video plays them. */
-  actorsHidden: boolean;
 }
 
 export function createDirector(): Director {
@@ -114,7 +118,11 @@ export function createDirector(): Director {
     igrisAt: null,
     summonAt: null,
     arise: 0,
+    ariseBurstAt: null,
+    ariseBurstPoint: new THREE.Vector3(),
+    ariseBurstScale: 1,
     systemAt: null,
+    systemOpenAt: null,
     igrisFeet: new THREE.Vector3(),
     charging: false,
     charge: 0,
@@ -146,7 +154,6 @@ export function createDirector(): Director {
     igrisPlaneX: NaN,
     igrisStand: 0,
     igrisShown: false,
-    actorsHidden: false,
   };
 }
 

@@ -7,7 +7,7 @@ import type { SoldierModelName } from '@/types';
  * where it stands, how it rises and idles, where its label hangs, what the pointer hits, its colour,
  * its circle's symbol, and which of the career's lines its window quotes.
  *
- * Igris is the Backend & APIs card: he rises where the summon video raises him (Igris.tsx), so his
+ * Igris is the Backend & APIs card: he rises where the summon scene puts him (Igris.tsx), so his
  * place is his own, not set here.
  */
 
@@ -94,6 +94,11 @@ export interface SummonSpec {
   labelAnchor: Vec3;
   /** What the pointer hits (metres from between its feet): its body, not the space around it. */
   bounds: readonly Box[];
+  /**
+   * Phones: the width (metres) the carousel fits it by, when narrower than its bounds: for long,
+   * thin wings that may reach past the screen's edges, so they do not shrink the body between them.
+   */
+  carouselWidth?: number;
   /** Its aura and its circle's light. */
   aura: string;
   symbol: CircleSymbol;
@@ -107,8 +112,6 @@ export interface SummonSpec {
 
 /** The placeholder's height (metres): a plain figure, smaller than the soldiers. */
 export const PLACEHOLDER_HEIGHT = 1.8;
-
-const PLACEHOLDER_BOUNDS: readonly Box[] = [{ x: [-0.3, 0.3], y: [0, PLACEHOLDER_HEIGHT], z: [-0.25, 0.25] }];
 
 export const SUMMONS: readonly SummonSpec[] = [
   {
@@ -139,20 +142,31 @@ export const SUMMONS: readonly SummonSpec[] = [
     ],
   },
   {
+    // The Crimson Winged Reaper: shorter than the others (1.75 m), his wings wider (2.28 m); he
+    // hovers on his toes. In the formation he stands mid-line, between the Warlord and the
+    // Colossus, a rank behind the one and before the other (more than FORMATION.tuckDepth from
+    // each, so his wings may tuck): they pass behind the Warlord and over the Colossus.
     slot: 2,
     soldierId: 2,
-    body: { kind: 'pending' },
+    body: { kind: 'model', model: 'reaper' },
     row: 'back',
-    place: { x: 0.06, depth: 4.4 },
+    place: { x: 0.45, depth: 4.1 },
     scale: 1,
     yawDeg: 18,
-    groundOffset: 0,
+    groundOffset: 0.25,
     emergence: 'particles',
     emergeAfter: 0.75,
-    idle: 'planted',
-    labelAnchor: [0, PLACEHOLDER_HEIGHT + 0.1, 0],
-    bounds: PLACEHOLDER_BOUNDS,
-    aura: '#00e0ff',
+    idle: 'float',
+    labelAnchor: [0, 1.85, 0],
+    bounds: [
+      { x: [-0.42, 0.42], y: [0, 1.75], z: [-0.3, 0.3] },
+      // His wings, behind him.
+      { x: [-1.15, 1.15], y: [0.25, 1.15], z: [-0.36, -0.1] },
+    ],
+    // In front on a phone about as tall as the character, as the others are: his wingtips pass the
+    // screen's edges.
+    carouselWidth: 1.6,
+    aura: '#ff2d55',
     symbol: 'smartphone',
     circleRadius: 0.7,
     projects: ['My Fits', 'TeeSheet', 'Mementix', 'Reserve-Me', 'MooMovesYou'],
@@ -255,22 +269,28 @@ export const SUMMONS: readonly SummonSpec[] = [
     experience: [],
   },
   {
+    // The Voidflame Titan, standing: his legs, his shoulders and forearms with their streaming fire
+    // (his widest), and his skull under its crown of fire.
     slot: 7,
     soldierId: 7,
-    body: { kind: 'pending' },
+    body: { kind: 'model', model: 'voidflame' },
     row: 'back',
-    place: { x: 0.18, depth: 4.2 },
+    place: { x: 0.02, depth: 4.6 },
     scale: 1,
     yawDeg: 12,
     groundOffset: 0,
     emergence: 'smoke',
     emergeAfter: 1.15,
-    idle: 'planted',
-    labelAnchor: [0, PLACEHOLDER_HEIGHT + 0.1, 0],
-    bounds: PLACEHOLDER_BOUNDS,
-    aura: '#22d3ee',
+    idle: 'beast',
+    labelAnchor: [0, 2.35, 0],
+    bounds: [
+      { x: [-0.4, 0.43], y: [0, 0.75], z: [-0.3, 0.26] },
+      { x: [-0.58, 0.53], y: [0.75, 1.75], z: [-0.33, 0.19] },
+      { x: [-0.38, 0.32], y: [1.75, 2.29], z: [-0.26, 0.07] },
+    ],
+    aura: '#b44dff',
     symbol: 'shieldCheck',
-    circleRadius: 0.7,
+    circleRadius: 0.8,
     projects: ['MooMovesYou'],
     experience: [
       { role: 'past-3', line: 'Contributed unit and integration tests to keep regressions low' },

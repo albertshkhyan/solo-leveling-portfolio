@@ -1,38 +1,32 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
-import { createPortal, useFrame } from '@react-three/fiber';
+import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
+import { createPortal, useFrame, useThree } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
-import characterImage from '@/assets/jinwoo-poster.webp';
 import { HERO } from './hero';
-import { EyeFlame, type EyeMix } from './EyeFlame';
-import { SKY_CYAN, SHADOW_BLUE, SHADOW_VIOLET, type Director } from './director';
+import { EyeFlame } from './EyeFlame';
+import { SKY_CYAN, SHADOW_BLUE, type Director } from './director';
 import type { Stage } from './layout';
 import type { StageRef } from './Ground';
-import { ARISE_POSE, SYSTEM_POSE, arisePose, smoothstep, systemPose } from './choreography';
+import { RIG, SYSTEM_OPEN, isGesture, nextRigState, rigFlare, systemOpen, smoothstep, type RigState } from './choreography';
 import { CEL_GLSL, celUniforms, createPosterFrame, figureSpace, findBody, fitPosterFrame, type FigureSpace } from './cel';
-import { SWEEP_GLSL, WIND_GLSL } from './glsl';
-import { SweepMotes } from './Motes';
-import { SCREEN_ANIM, createSystemScreen } from './systemScreen';
-import { ErrorBoundary } from '../ErrorBoundary';
+import { WIND_GLSL } from './glsl';
+import { PalmEnergy } from './PalmEnergy';
+import { placeSystemWindow, type SystemDom } from './systemDom';
+import { skinnedRaycast } from './skinnedRaycast';
 
 /**
- * Sung Jinwoo: public/models/jinwoo.glb, built by scripts/blender/wanderer.py from a Meshy AI
- * generation: a still figure (no skeleton) with a base colour texture, its creases inked in the
- * vertex colours and the wind's weights in their alpha. A model with a skeleton and the clips `idle`
- * and `arise` is also understood, and plays them. After replacing a model, bump its `?v=` here (and
- * in index.html, which preloads the standing one).
+ * Sung Jinwoo: public/models/jinwoo-rig.glb, one skinned model with its skeleton and clips, built by
+ * scripts/blender/rig_character.py from the standing model (sources/models/jinwoo.glb), its left hand
+ * grafted from the ARISE pose's model, and packed by scripts/models/pack-rig.mjs. A base colour
+ * texture, his creases inked in the vertex colours and the wind's weights in their alpha. After
+ * replacing it, bump its `?v=` here and in index.html, which preloads it.
  */
-export const CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}models/jinwoo.glb?v=11`;
-/** Him in the ARISE pose (scripts/blender/pose.py): fetched once he is drawn, shown at the summon. */
-export const ARISE_MODEL_URL = `${import.meta.env.BASE_URL}models/jinwoo-arise.glb?v=1`;
-/** Him holding his phone out, the System's status on it (pose.py `system`): fetched at the summon, shown when he is clicked after it. */
-export const SYSTEM_MODEL_URL = `${import.meta.env.BASE_URL}models/jinwoo-system.glb?v=1`;
+export const CHARACTER_MODEL_URL = `${import.meta.env.BASE_URL}models/jinwoo-rig.glb?v=1`;
 
 const C = HERO.character;
 const INK = new THREE.Color(C.outlineColor);
 const CHARGED_INK = new THREE.Color(...HERO.charge.outline);
 const inkColor = new THREE.Color();
-const A = C.arise;
 const S = C.system;
 const W = C.wind;
 
@@ -44,7 +38,6 @@ varying vec3 vColor;
 varying vec2 vUv;
 varying vec3 vNormal;
 varying vec3 vView;
-varying vec3 vRoot;
 void main() {
   vColor = color.rgb;
   vUv = uv;
@@ -60,7 +53,6 @@ void main() {
   #include <begin_vertex>
   #include <skinning_vertex>
   transformed = windDisplace(transformed, wind);
-  vRoot = (uToRoot * vec4(transformed, 1.0)).xyz;
   vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
   vNormal = normalize(normalMatrix * objectNormal);
   vView = -mv.xyz;
@@ -70,17 +62,13 @@ void main() {
 /** Cel shading in his own colours (the texture, times the inked creases; see CEL_GLSL), with the edge light cyan from the night sky behind him, deeper blue once the shadow is summoned. */
 const FRAG = /* glsl */ `
 ${CEL_GLSL}
-${SWEEP_GLSL}
 varying vec3 vColor;
 varying vec2 vUv;
 varying vec3 vNormal;
 varying vec3 vView;
 void main() {
-  float y = sweepHeight();
-  if (!sweepKeeps(y)) discard;
   vec3 base = texture2D(uMap, vUv).rgb * vColor;
-  vec3 col = sweepShade(celShade(base, normalize(vNormal), normalize(vView)), y);
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(celShade(base, normalize(vNormal), normalize(vView)), 1.0);
   #include <colorspace_fragment>
 }`;
 
@@ -90,7 +78,6 @@ const OUTLINE_VERT = /* glsl */ `
 #include <skinning_pars_vertex>
 ${WIND_GLSL}
 uniform float uThickness;
-varying vec3 vRoot;
 void main() {
   #ifdef USE_COLOR_ALPHA
   float wind = color.a;
@@ -103,105 +90,52 @@ void main() {
   #include <begin_vertex>
   #include <skinning_vertex>
   transformed = windDisplace(transformed, wind);
-  vRoot = (uToRoot * vec4(transformed, 1.0)).xyz;
   vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
   mv.xyz += normalize(normalMatrix * objectNormal) * uThickness;
   gl_Position = projectionMatrix * mv;
 }`;
 
 const OUTLINE_FRAG = /* glsl */ `
-${SWEEP_GLSL}
 uniform vec3 uColor;
 void main() {
-  if (!sweepKeeps(sweepHeight())) discard;
   gl_FragColor = vec4(uColor, 1.0);
   #include <colorspace_fragment>
 }`;
 
-/**
- * The phone's screen: the System's window (systemScreen.ts) laid over the model's own screen, which
- * comes with the sweep like the rest of him, lit up (uOn) once the sweep has passed it; its cyan
- * glows over the bloom's threshold.
- */
-const SCREEN_VERT = /* glsl */ `
-uniform mat4 uToRoot;
-varying vec2 vUv;
-varying vec3 vRoot;
-void main() {
-  vUv = uv;
-  vRoot = (uToRoot * vec4(position, 1.0)).xyz;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}`;
-
-const SCREEN_FRAG = /* glsl */ `
-${SWEEP_GLSL}
-uniform sampler2D uMap;
-uniform float uOn;
-uniform float uGlow;
-varying vec2 vUv;
-void main() {
-  float y = sweepHeight();
-  if (!sweepKeeps(y)) discard;
-  vec3 col = texture2D(uMap, vUv).rgb;
-  float cyan = smoothstep(0.2, 0.8, (col.g + col.b) * 0.5 - col.r);
-  col *= (1.0 + uGlow * cyan) * uOn;
-  gl_FragColor = vec4(sweepShade(col, y), 1.0);
-  #include <colorspace_fragment>
-}`;
-
-/** What one frame sets for all his models: the wind, and the sweep. */
-function commonUniforms() {
-  return {
-    uTime: { value: 0 },
-    uBreeze: { value: 0 },
-    uGust: { value: 0 },
-    uSweep: { value: -3 },
-    uBand: { value: A.band },
-    uMargin: { value: A.margin },
-    uRagged: { value: A.ragged },
-    uEdge: { value: SHADOW_VIOLET.clone().multiplyScalar(A.edgeGlow) },
-  };
-}
-type CommonUniforms = ReturnType<typeof commonUniforms>;
-
 interface FigureMaterials {
   body: THREE.ShaderMaterial;
   ink: THREE.ShaderMaterial;
+  /** Shared by both: the wind, set each frame. */
+  wind: { uTime: { value: number }; uBreeze: { value: number }; uGust: { value: number } };
 }
 
-/** Which side of the sweep a model is kept on: +1 above it, -1 below, 0 neither (gone). */
-type Keep = 1 | -1 | 0;
-
-/** The cel material and the ink line for one of his models, kept on one side of the sweep. */
-function figureMaterials(common: CommonUniforms, keep: Keep): FigureMaterials {
-  const own = { uToRoot: { value: new THREE.Matrix4() }, uToMesh: { value: new THREE.Matrix3() }, uKeep: { value: keep } };
+/** His cel material and his ink line, which move with the same wind. */
+function figureMaterials(): FigureMaterials {
+  const wind = { uTime: { value: 0 }, uBreeze: { value: 0 }, uGust: { value: 0 } };
+  const space = { uToRoot: { value: new THREE.Matrix4() }, uToMesh: { value: new THREE.Matrix3() } };
   return {
+    wind,
     body: new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
       vertexColors: true,
-      uniforms: { ...celUniforms(C, SKY_CYAN), ...common, ...own },
+      uniforms: { ...celUniforms(C, SKY_CYAN), ...wind, ...space },
       fog: false,
     }),
     ink: new THREE.ShaderMaterial({
       vertexShader: OUTLINE_VERT,
       fragmentShader: OUTLINE_FRAG,
       vertexColors: true,
-      uniforms: { ...common, ...own, uThickness: { value: 0 }, uColor: { value: new THREE.Color(C.outlineColor) } },
+      uniforms: { ...wind, ...space, uThickness: { value: 0 }, uColor: { value: new THREE.Color(C.outlineColor) } },
       side: THREE.BackSide,
       fog: false,
     }),
   };
 }
 
-function setKeep(materials: FigureMaterials, keep: Keep) {
-  materials.body.uniforms.uKeep.value = keep;
-  materials.ink.uniforms.uKeep.value = keep;
-}
-
 /**
- * Dresses a loaded body in the cel material (its own texture, if it has one) and draws it a second
- * time, on the same skeleton if any, as the ink line. Returns the undoing.
+ * Dresses the loaded body in the cel material (its own texture) and draws it a second time, on the
+ * same skeleton, as the ink line. Returns the undoing.
  */
 function dress(body: THREE.Mesh, materials: FigureMaterials, space: FigureSpace): () => void {
   const loaded = body.material;
@@ -209,12 +143,18 @@ function dress(body: THREE.Mesh, materials: FigureMaterials, space: FigureSpace)
   (materials.body.uniforms.uToRoot.value as THREE.Matrix4).copy(space.toRoot);
   (materials.body.uniforms.uToMesh.value as THREE.Matrix3).copy(space.toMesh);
   body.material = materials.body;
-  body.frustumCulled = false; // its bounds are the rest pose's, and the wind moves it
+  body.frustumCulled = false; // the clips and the wind move him past the bounds of his rest pose
   body.renderOrder = 2;
-  body.userData.actor = 'jinwoo'; // for the clicks on him (DragonScene's hitTest)
+  body.userData.actor = 'jinwoo'; // for the clicks on him (the army's picker, DragonScene's hitTest)
+  const skinned = body as THREE.SkinnedMesh;
+  if (skinned.isSkinnedMesh) {
+    // Those clicks: his bounds, in metres from between his feet, round every pose (three.js would
+    // measure them once, in whatever pose he was in at the first click), and a quicker raycast.
+    skinned.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0.25), 1.25);
+    skinned.raycast = skinnedRaycast;
+  }
   let ink: THREE.Mesh | null = null;
   if (C.outline > 0 && body.parent) {
-    const skinned = body as THREE.SkinnedMesh;
     if (skinned.isSkinnedMesh) {
       const twin = new THREE.SkinnedMesh(body.geometry, materials.ink);
       twin.bind(skinned.skeleton, skinned.bindMatrix);
@@ -232,56 +172,84 @@ function dress(body: THREE.Mesh, materials: FigureMaterials, space: FigureSpace)
   return () => {
     body.material = loaded;
     delete body.userData.actor;
+    Reflect.deleteProperty(body, 'raycast'); // three.js's own again
     ink?.removeFromParent();
   };
 }
 
-/** One of his other poses, in the same place: shown by the sweep (its materials are kept below it). */
-function Figure({ url, materials, ready }: { url: string; materials: FigureMaterials; ready: MutableRefObject<boolean> }) {
-  const { scene } = useGLTF(url, false, true);
-  const body = useMemo(() => findBody(scene), [scene]);
-  const space = useMemo(() => figureSpace(scene, body), [scene, body]);
-  useLayoutEffect(() => {
-    if (!body) return;
-    const undress = dress(body, materials, space);
-    ready.current = true;
-    return () => {
-      ready.current = false;
-      undress();
-    };
-  }, [body, materials, space, ready]);
-  if (!body) return null;
-  return <primitive object={scene} />;
+const _m = new THREE.Matrix4();
+const IDENTITY = new THREE.Matrix4();
+
+/**
+ * Each object's own transform as loaded (his rest pose), taken the first time his model is seen:
+ * the loader's cache hands the same objects to every mount, which his clips have moved since.
+ */
+const REST = new WeakMap<THREE.Object3D, Map<THREE.Object3D, THREE.Matrix4>>();
+function restPose(scene: THREE.Object3D): Map<THREE.Object3D, THREE.Matrix4> {
+  let rest = REST.get(scene);
+  if (!rest) {
+    const own = new Map<THREE.Object3D, THREE.Matrix4>();
+    scene.traverse((o) => own.set(o, new THREE.Matrix4().compose(o.position, o.quaternion, o.scale)));
+    REST.set(scene, own);
+    rest = own;
+  }
+  return rest;
 }
 
-/** Where the phone's screen lies in his space (HERO.character.system.screen), as a quad's placement. */
-function screenPlacement() {
-  const right = new THREE.Vector3(...S.screen.right).normalize();
-  const up = new THREE.Vector3(...S.screen.up).normalize();
-  const normal = new THREE.Vector3().crossVectors(right, up).normalize();
-  up.crossVectors(normal, right).normalize();
-  const quaternion = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, normal));
-  const position = new THREE.Vector3(...S.screen.center).addScaledVector(normal, S.screen.lift);
-  const inset = 1 - 2 * S.screen.inset;
-  const scale = new THREE.Vector3(S.screen.width * inset, S.screen.height * inset, 1);
-  const toRoot = new THREE.Matrix4().compose(position, quaternion, scale);
-  // Its top, in metres from his feet: the screen comes on once the sweep has passed it.
-  const top = position.y + (up.y * scale.y) / 2;
-  return { position, quaternion, scale, toRoot, top };
+/**
+ * Hangs `anchor` from `bone` (from the model itself without one) so that its axes are the model's
+ * own at rest: what hangs from it is placed in metres from between his feet as in his rest pose,
+ * and moves with the bone. Returns the undoing.
+ */
+function hangAtRest(scene: THREE.Object3D, bone: THREE.Object3D | undefined, anchor: THREE.Object3D, rest: Map<THREE.Object3D, THREE.Matrix4>) {
+  const parent = bone ?? scene;
+  _m.identity();
+  for (let o: THREE.Object3D | null = parent; o && o !== scene; o = o.parent) _m.premultiply(rest.get(o) ?? IDENTITY);
+  _m.invert().decompose(anchor.position, anchor.quaternion, anchor.scale);
+  parent.add(anchor);
+  return () => {
+    parent.remove(anchor);
+  };
 }
 
 const _yaw = new THREE.Quaternion();
-const _m = new THREE.Matrix4();
+const _palm = new THREE.Vector3();
+const _burstScale = new THREE.Vector3();
+const PALM = new THREE.Vector3(...S.palm);
+// His face (between his eyes, on the head bone), and a point S.face to its side: how big it shows.
+const FACE = new THREE.Vector3(...C.eyes.left).add(new THREE.Vector3(...C.eyes.right)).multiplyScalar(0.5);
+const FACE_SIDE = FACE.clone().add(new THREE.Vector3(S.face, 0, 0));
+const _face = new THREE.Vector3();
+const _faceSide = new THREE.Vector3();
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
+/** Under reduced motion he holds still poses, each its loop's first frame: a gesture shows where it goes. */
+const STILL: Record<RigState, RigState> = { idle: 'idle', toArise: 'idle', arise: 'arise', toSystem: 'system', system: 'system', toIdle: 'idle' };
+
+type Actions = Record<RigState, THREE.AnimationAction>;
+
+/** Where his clips are: the state, and the blend into it from what was showing. */
+interface RigPlay {
+  state: RigState;
+  /** ARISE has been played for the summon. */
+  risen: boolean;
+  /** The burst from his open hand (AriseBurst.tsx) is still to come: set with the summon's ARISE, spent at its apex. */
+  burst: boolean;
+  /** Seconds of his clips' time (the mixer's), for the blends. */
+  clock: number;
+  blend: { to: THREE.AnimationAction; from: [THREE.AnimationAction, number][]; start: number; seconds: number } | null;
+}
+
+const restingPlay = (): RigPlay => ({ state: 'idle', risen: false, burst: false, clock: 0, blend: null });
 
 interface CharacterProps {
   director: Director;
-  /** Going true plays the ARISE gesture once, then he returns to idle. */
-  summoned: boolean;
-  /** He has been clicked after ARISE: the sweep changes him into the System pose, once that model is in. */
+  /** The System is wanted open (he has been clicked after ARISE, and it is not closed): he turns his palm up and the energy gathers there (SYSTEM_OPEN). */
   system?: boolean;
-  /** Called once the System's window is fully drawn on his phone. */
+  /** Called when the System's window is to come in beside his palm (the page materialises it). */
   onSystemOpened?: () => void;
+  /** The System's window on the page, which this places beside his palm each frame. */
+  systemDom?: RefObject<SystemDom>;
   stage: StageRef;
   baseCamera: THREE.PerspectiveCamera;
   reducedMotion: boolean;
@@ -292,76 +260,41 @@ interface CharacterProps {
  * The character, standing in the 3D scene exactly where his DOM image sits (the image stays in the
  * page for layout and accessibility, hidden once this renders). Living in the scene lets the dragon
  * land *behind* him and the dust roll *in front of* him. He faces the camera and turns a little
- * toward the pointer, and the wind is in his coat and hair. If the model has a skeleton, it plays
- * the model's own clips: `idle` in a loop, and `arise` once per summon. The current model is a still
- * figure, and his poses are other models: at the summon, a sweep of shadow passes up him and behind
- * it he is in the ARISE pose, which he keeps, his army raised; clicked then, the sweep passes again
- * and he holds his phone out, the System's status window lit on it, from then on.
+ * toward the pointer, and the wind is in his coat and hair.
+ *
+ * One model, on one skeleton, for every pose: his clips (RIG in choreography.ts) blend from one to
+ * the next. He idles, hand in his coat's pocket; at the summon (director.summonAt) he draws the hand
+ * out and thrusts it forward, open on the shout's word, and holds the ARISE pose, his army raised.
+ * Clicked then, he turns the hand over, palm up, and calls up the System: the shadow's energy gathers
+ * at his palm (PalmEnergy, on his hand's bone) as it turns, and the page materialises the System's
+ * profile window beside it (SystemProfileWindow), which this keeps placed there. Closed, the energy
+ * fades as he lowers the hand into the pocket again; clicked again, he raises it and turns it up.
  */
-export function Character({
-  director,
-  summoned,
-  system = false,
-  onSystemOpened,
-  stage,
-  baseCamera,
-  reducedMotion,
-  onFirstFrame,
-}: CharacterProps) {
+export function Character({ director, system = false, onSystemOpened, systemDom, stage, baseCamera, reducedMotion, onFirstFrame }: CharacterProps) {
   const group = useRef<THREE.Group>(null);
-  const ariseGroup = useRef<THREE.Group>(null);
-  const systemGroup = useRef<THREE.Group>(null);
   const notified = useRef(false);
-  const [drawn, setDrawn] = useState(false);
   const yaw = useRef(0);
   const frame = useMemo(() => createPosterFrame(), []);
   const { scene, animations } = useGLTF(CHARACTER_MODEL_URL, false, true);
   const body = useMemo(() => findBody(scene), [scene]);
   const space = useMemo(() => figureSpace(scene, body), [scene, body]);
+  const rest = useMemo(() => restPose(scene), [scene]);
   const skeleton = body && (body as THREE.SkinnedMesh).isSkinnedMesh ? (body as THREE.SkinnedMesh).skeleton : null;
-  // Whether each pose's model is in and dressed, and where his eyes are (which pose's).
-  const ariseReady = useRef(false);
-  const systemReady = useRef(false);
-  const eyeMix = useRef<EyeMix>({ arise: 0, system: 0 });
-  // When the phone's screen came on (scene time), and whether its window has been reported drawn.
-  const screenOnAt = useRef<number | null>(null);
-  const opened = useRef(false);
+  // Whether the System's window has been called in since it was last opened.
+  const windowCalled = useRef(false);
+  const { camera, size } = useThree();
   const onSystemOpenedRef = useRef(onSystemOpened);
   onSystemOpenedRef.current = onSystemOpened;
+  const systemRef = useRef(system);
+  systemRef.current = system;
 
-  const common = useMemo(() => commonUniforms(), []);
-  const materials = useMemo(() => figureMaterials(common, 1), [common]);
-  const ariseMaterials = useMemo(() => figureMaterials(common, -1), [common]);
-  const systemMaterials = useMemo(() => figureMaterials(common, -1), [common]);
-  const screen = useMemo(() => createSystemScreen(undefined, characterImage), []);
-  const placement = useMemo(() => screenPlacement(), []);
-  const screenMaterial = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        vertexShader: SCREEN_VERT,
-        fragmentShader: SCREEN_FRAG,
-        uniforms: {
-          ...common,
-          uKeep: { value: -1 },
-          uToRoot: { value: placement.toRoot },
-          uMap: { value: screen.texture },
-          uOn: { value: 0 },
-          uGlow: { value: S.screen.glow },
-        },
-        fog: false,
-      }),
-    [common, placement, screen]
-  );
+  const materials = useMemo(() => figureMaterials(), []);
   useEffect(
     () => () => {
-      for (const m of [materials, ariseMaterials, systemMaterials]) {
-        m.body.dispose();
-        m.ink.dispose();
-      }
-      screenMaterial.dispose();
-      screen.dispose();
+      materials.body.dispose();
+      materials.ink.dispose();
     },
-    [materials, ariseMaterials, systemMaterials, screenMaterial, screen]
+    [materials]
   );
 
   useLayoutEffect(() => {
@@ -369,70 +302,93 @@ export function Character({
     return dress(body, materials, space);
   }, [body, materials, space]);
 
-  // The eyes ride on the head bone, if there is one: an anchor there whose axes are the model's own
-  // at rest, so what hangs from it is placed in metres from between his feet, like everything else.
-  // Without a skeleton they hang from the model itself.
+  // His eyes ride on the head bone, the System's energy on his left hand's (at his palm).
   const headAnchor = useMemo(() => new THREE.Group(), []);
+  const palmAnchor = useMemo(() => new THREE.Group(), []);
   useLayoutEffect(() => {
     if (!body) return;
-    const head = skeleton?.getBoneByName('head');
-    const parent = head ?? scene;
-    scene.updateMatrixWorld(true);
-    parent.add(headAnchor);
-    _m.copy(scene.matrixWorld).invert().multiply(parent.matrixWorld).invert();
-    _m.decompose(headAnchor.position, headAnchor.quaternion, headAnchor.scale);
+    const unhangHead = hangAtRest(scene, skeleton?.getBoneByName('head'), headAnchor, rest);
+    const unhangPalm = hangAtRest(scene, skeleton?.getBoneByName('hand_L'), palmAnchor, rest);
     return () => {
-      parent.remove(headAnchor);
+      unhangHead();
+      unhangPalm();
     };
-  }, [body, skeleton, scene, headAnchor]);
+  }, [body, skeleton, scene, rest, headAnchor, palmAnchor]);
 
+  // His clips: the loops hold a pose, the gestures play once and hold their last frame.
   const mixer = useMemo(() => new THREE.AnimationMixer(scene), [scene]);
-  const clips = useMemo(() => {
-    const action = (name: string) => {
+  const actions = useMemo<Actions | null>(() => {
+    const out: Partial<Actions> = {};
+    for (const [state, name] of Object.entries(RIG.clips) as [RigState, string][]) {
       const clip = THREE.AnimationClip.findByName(animations, name);
-      return clip ? mixer.clipAction(clip) : null;
-    };
-    const arise = action('arise');
-    if (arise) {
-      arise.setLoop(THREE.LoopOnce, 1);
-      arise.clampWhenFinished = true; // it ends in the rest pose and holds it while idle fades back in
+      if (!clip) return null; // a still figure: he stands as modelled
+      const action = mixer.clipAction(clip);
+      if (isGesture(state)) {
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+      }
+      out[state] = action;
     }
-    return { idle: action('idle'), arise };
+    return out as Actions;
   }, [mixer, animations]);
+  const play = useRef<RigPlay>(restingPlay());
 
-  // Idle from the start; when ARISE has played through, blend back to it.
-  useEffect(() => {
-    const { idle, arise } = clips;
-    if (reducedMotion || !idle) return;
-    idle.reset().play();
-    const onFinished = (e: { action: THREE.AnimationAction }) => {
-      if (e.action !== arise) return;
-      idle.enabled = true;
-      arise.crossFadeTo(idle, C.ariseBlendOut, false);
-    };
-    mixer.addEventListener('finished', onFinished);
-    return () => {
-      mixer.removeEventListener('finished', onFinished);
-      mixer.stopAllAction();
-    };
-  }, [mixer, clips, reducedMotion]);
+  /**
+   * Goes to `state`, its clip from `at` seconds in, blending in over `seconds` from whatever shows
+   * (every other clip giving way in proportion to its share, so the shares always sum to one and no
+   * part of him falls back to his rest pose).
+   */
+  const enter = (state: RigState, at: number, seconds: number) => {
+    if (!actions) return;
+    const p = play.current;
+    const to = actions[reducedMotion ? STILL[state] : state];
+    const from: [THREE.AnimationAction, number][] = [];
+    for (const a of Object.values(actions)) if (a !== to && a.isScheduled() && a.getEffectiveWeight() > 0) from.push([a, a.getEffectiveWeight()]);
+    to.reset();
+    to.time = reducedMotion ? 0 : at;
+    to.setEffectiveWeight(seconds > 0 ? 0 : 1);
+    to.play();
+    to.paused = reducedMotion;
+    if (seconds > 0) p.blend = { to, from, start: p.clock, seconds };
+    else {
+      for (const [a] of from) a.stop();
+      p.blend = null;
+    }
+    p.state = state;
+  };
+  const enterRef = useRef(enter);
+  enterRef.current = enter;
 
-  // The summon: the gesture starts with the shout's audio. The word comes 1 s in (ARISE_AUDIO_TIMESTAMP_S
-  // in HeroSection): the clip's hand opens then (ARISE_APEX in jinwoo_rig.py), the sweep ends then (ARISE_POSE).
-  useEffect(() => {
-    if (!summoned) return;
-    const { idle, arise } = clips;
-    if (reducedMotion || !arise) return;
-    arise.reset().play();
-    if (idle) idle.crossFadeTo(arise, C.ariseBlendIn, false);
-  }, [summoned, clips, reducedMotion, director]);
+  /**
+   * The System opens with the gesture that turns his palm up, `at` seconds into it: its energy and
+   * its window are timed from that gesture's start (SYSTEM_OPEN). Igris stands at the first call
+   * (director.systemAt).
+   */
+  const openSystem = (at: number) => {
+    director.systemOpenAt = director.time - at;
+    if (director.systemAt === null) director.systemAt = director.time;
+    windowCalled.current = false;
+  };
+
+  // Posed before he is first drawn (his rest pose has the hand out of the pocket): idle, or under
+  // reduced motion, the still pose of where he is.
+  useLayoutEffect(() => {
+    if (!actions) return;
+    enterRef.current(play.current.state, 0, 0);
+    mixer.update(0);
+  }, [actions, mixer, reducedMotion]);
+  useEffect(
+    () => () => {
+      mixer.stopAllAction(); // which puts every bone back as loaded
+      play.current = restingPlay();
+    },
+    [mixer]
+  );
 
   useFrame((_, rawDelta) => {
     const g = group.current;
     const s: Stage | null = stage.current;
     if (!g || !s || !body) return;
-    const F = C.frame;
-    const H = space.height;
 
     // The poster's window (C.frame, in the model's own plane) on the DOM image's box, facing the camera.
     fitPosterFrame(s, baseCamera, frame);
@@ -441,7 +397,6 @@ export function Character({
 
     // Turned a little toward the pointer.
     const dt = Math.min(rawDelta, 1 / 20);
-    if (!reducedMotion) mixer.update(Math.min(rawDelta, 0.25)); // real time, to stay with the audio
     const follow = THREE.MathUtils.clamp(director.pointer.x - cx, -1, 1) * THREE.MathUtils.degToRad(C.followDeg);
     const sway = Math.sin(director.time * 0.45) * THREE.MathUtils.degToRad(C.swayDeg);
     yaw.current = THREE.MathUtils.damp(yaw.current, reducedMotion ? 0 : follow + sway, 2.5, dt);
@@ -450,141 +405,120 @@ export function Character({
     g.position.copy(frame.origin);
     g.visible = true;
 
-    // ARISE: the clip if the model has one; else the sweep into the pose, once that model is in,
-    // which he keeps. Then the System: clicked, once its model is in, the sweep passes again, from
-    // the ARISE pose (now kept above it) into him holding his phone out.
-    const since = director.summonAt === null ? -1 : director.time - director.summonAt;
+    // His clips: where they go next (the summon, the System wanted or not, a gesture played through).
+    const wanted = systemRef.current;
+    const since = director.summonAt === null ? null : director.time - director.summonAt;
+    const p = play.current;
     let flare = 0;
-    let sweep = -3; // metres from his feet: far below him, doing nothing
-    let arisePosed = false;
-    let systemPosed = false;
-    let leaving = false; // the ARISE pose is the one being left: the standing model is gone, the ARISE one kept above the sweep
-    let ariseEyes = 0;
-    let systemEyes = 0;
-    const eyeY = C.eyes.left[1];
-    const eyesAt = (y: number) => smoothstep(eyeY - A.band * 0.5, eyeY + A.band * 0.5, y);
-    const { arise } = clips;
-    if (arise) {
-      if (arise.isRunning()) flare = smoothstep(0.55, 1.0, arise.time) * (1 - smoothstep(2.7, 3.6, arise.time));
-    } else if (since >= 0) {
-      const p = arisePose(since);
-      flare = p.flare;
-      if (ariseReady.current) {
-        if (reducedMotion) {
-          // No sweep: he is in the pose from the word.
-          arisePosed = since >= ARISE_POSE.up[1];
-          sweep = arisePosed ? H * 1.2 : -3;
-        } else {
-          arisePosed = p.posed;
-          sweep = arisePosed ? p.sweep * H : -3;
+    if (actions) {
+      const step = reducedMotion ? 0 : Math.min(rawDelta, 0.25); // real time, to stay with the audio
+      p.clock += step;
+      const shown = actions[reducedMotion ? STILL[p.state] : p.state];
+      let done = false;
+      if (isGesture(p.state)) {
+        // Under reduced motion ARISE comes with the word; the rest at once.
+        if (reducedMotion) done = p.state !== 'toArise' || since === null || since >= RIG.apex;
+        else done = shown.time >= shown.getClip().duration - 1e-3;
+      }
+      const ariseDue = since !== null && !p.risen;
+      const next = nextRigState(p.state, ariseDue, wanted, done);
+      if (next !== p.state) {
+        let at = 0;
+        if (next === 'toArise' && ariseDue) {
+          // The summon: from where the shout is (its word at RIG.apex), unless that has gone by
+          // while his model was loading, so he is never seen to jump into the gesture.
+          p.risen = true;
+          p.burst = !reducedMotion;
+          if (since !== null && since <= RIG.lateS) at = since;
         }
-        ariseEyes = eyesAt(sweep);
+        enter(next, at, reducedMotion ? 0 : isGesture(next) ? RIG.blendIn : RIG.blendOut);
+        if (next === 'toSystem' && wanted) openSystem(0);
       }
-      if (system && director.systemAt === null && systemReady.current && arisePosed && since >= ARISE_POSE.up[1]) {
-        director.systemAt = director.time;
-      }
-      const sys = director.systemAt === null ? -1 : director.time - director.systemAt;
-      if (sys >= 0) {
-        ariseEyes = 1;
-        const q = systemPose(sys);
-        if (reducedMotion) {
-          systemPosed = sys >= SYSTEM_POSE.up[1];
-          leaving = systemPosed;
-          if (systemPosed) sweep = H * 1.2;
-          systemEyes = systemPosed ? 1 : 0;
-        } else {
-          leaving = true;
-          systemPosed = q.posed;
-          sweep = systemPosed ? q.sweep * H : -3;
-          systemEyes = eyesAt(sweep);
+      // The blend into the clip now showing.
+      const b = p.blend;
+      if (b) {
+        const k = smoothstep(0, 1, (p.clock - b.start) / b.seconds);
+        b.to.setEffectiveWeight(k);
+        for (const [a, w] of b.from) a.setEffectiveWeight(w * (1 - k));
+        if (k >= 1) {
+          for (const [a] of b.from) a.stop();
+          p.blend = null;
         }
       }
+      mixer.update(step);
+      // The burst from his open hand as the thrust ends (RIG.apex), from where his palm is then.
+      if (p.burst && p.state === 'toArise' && actions.toArise.time >= RIG.apex) {
+        p.burst = false;
+        g.updateMatrixWorld();
+        director.ariseBurstPoint.copy(PALM).applyMatrix4(palmAnchor.matrixWorld);
+        director.ariseBurstScale = _burstScale.setFromMatrixScale(palmAnchor.matrixWorld).x;
+        director.ariseBurstAt = director.time - (actions.toArise.time - RIG.apex);
+      }
+      const t = reducedMotion ? (p.state === 'toArise' && since !== null ? since : 0) : actions[p.state].time;
+      flare = rigFlare(p.state, t);
     }
     director.arise = flare;
-    common.uSweep.value = sweep;
-    // The standing model stays mounted even once gone (his eyes hang from it).
-    setKeep(materials, leaving ? 0 : 1);
-    setKeep(ariseMaterials, leaving ? 1 : -1);
-    if (ariseGroup.current) ariseGroup.current.visible = arisePosed && !(systemPosed && sweep >= H * 1.2);
-    if (systemGroup.current) systemGroup.current.visible = systemPosed;
-    eyeMix.current.arise = ariseEyes;
-    eyeMix.current.system = systemEyes;
 
-    // The phone's screen: on once the sweep has passed it, its window materialising from then.
-    const on = systemPosed ? smoothstep(placement.top - 0.06, placement.top + 0.06, sweep) : 0;
-    screenMaterial.uniforms.uOn.value = on;
-    if (on > 0.5 && screenOnAt.current === null) screenOnAt.current = director.time;
-    if (screenOnAt.current !== null) {
-      const t = reducedMotion ? SCREEN_ANIM.done : director.time - screenOnAt.current;
-      screen.draw(t);
-      if (t >= SCREEN_ANIM.done && !opened.current) {
-        opened.current = true;
+    // The System: closed, its energy fades (PalmEnergy) as he lowers the hand. Called again while the
+    // hand is still turning up (closed meanwhile), it opens from where the gesture is.
+    if (!wanted && director.systemOpenAt !== null) director.systemOpenAt = null;
+    if (wanted && director.systemOpenAt === null && actions && (p.state === 'toSystem' || p.state === 'system'))
+      openSystem(p.state === 'toSystem' && !reducedMotion ? actions.toSystem.time : SYSTEM_OPEN.gather[0]);
+    if (director.systemOpenAt !== null) {
+      const open = systemOpen(reducedMotion ? SYSTEM_OPEN.windowAt : director.time - director.systemOpenAt);
+      if (open.window && !windowCalled.current) {
+        windowCalled.current = true;
         onSystemOpenedRef.current?.();
+      }
+      // The window beside his palm, where the palm shows on the screen this frame, off his face.
+      const dom = systemDom?.current;
+      if (dom?.window) {
+        g.updateMatrixWorld();
+        _palm.copy(PALM).applyMatrix4(palmAnchor.matrixWorld).project(camera);
+        _face.copy(FACE).applyMatrix4(headAnchor.matrixWorld).project(camera);
+        _faceSide.copy(FACE_SIDE).applyMatrix4(headAnchor.matrixWorld).project(camera);
+        const palm = { x: ((_palm.x + 1) / 2) * size.width, y: ((1 - _palm.y) / 2) * size.height };
+        const face = { x: ((_face.x + 1) / 2) * size.width, y: ((1 - _face.y) / 2) * size.height, r: (Math.abs(_faceSide.x - _face.x) / 2) * size.width };
+        const at = placeSystemWindow(palm, dom.size, size, S.window, face);
+        dom.window.style.transform = `translate3d(${at.left.toFixed(1)}px, ${at.top.toFixed(1)}px, 0)`;
+        dom.window.style.setProperty('--palm-x', `${(palm.x - at.left).toFixed(1)}px`);
+        dom.window.style.setProperty('--palm-y', `${(palm.y - at.top).toFixed(1)}px`);
       }
     }
 
     // The wind: a breeze, the dragon's gusts, and the power he gathers (the charge, ARISE).
-    common.uTime.value = director.time;
-    common.uBreeze.value = reducedMotion ? 0 : W.breeze;
-    common.uGust.value = reducedMotion ? 0 : W.gust * Math.min(1.5, director.gust + 0.5 * director.charge + 0.8 * flare);
+    const wind = materials.wind;
+    wind.uTime.value = director.time;
+    wind.uBreeze.value = reducedMotion ? 0 : W.breeze;
+    wind.uGust.value = reducedMotion ? 0 : W.gust * Math.min(1.5, director.gust + 0.5 * director.charge + 0.8 * flare);
 
     // Charged, his ink line turns into a thin electric-blue edge (gone again as ARISE takes over).
     const charged = reducedMotion ? 0 : director.charge * (1 - flare);
     inkColor.copy(INK).lerp(CHARGED_INK, charged);
-    for (const m of [materials, ariseMaterials, systemMaterials]) {
-      m.body.uniforms.uFlash.value = director.flash;
-      (m.body.uniforms.uRimColor.value as THREE.Color).copy(SKY_CYAN).lerp(SHADOW_BLUE, director.shadow);
-      m.ink.uniforms.uThickness.value = C.outline * (F.top - F.bottom) * scale * (1 + HERO.charge.outlineGrow * charged);
-      (m.ink.uniforms.uColor.value as THREE.Color).copy(inkColor);
-    }
+    materials.body.uniforms.uFlash.value = director.flash;
+    (materials.body.uniforms.uRimColor.value as THREE.Color).copy(SKY_CYAN).lerp(SHADOW_BLUE, director.shadow);
+    materials.ink.uniforms.uThickness.value = C.outline * (C.frame.top - C.frame.bottom) * scale * (1 + HERO.charge.outlineGrow * charged);
+    (materials.ink.uniforms.uColor.value as THREE.Color).copy(inkColor);
 
     if (!notified.current) {
       notified.current = true;
       // Hand over from the DOM image after this frame has been drawn.
-      requestAnimationFrame(() => {
-        onFirstFrame?.();
-        setDrawn(true);
-      });
+      requestAnimationFrame(() => onFirstFrame?.());
     }
   });
 
   if (!body) return null;
-  const poses = drawn && !clips.arise;
   return (
     <group ref={group} visible={false}>
       <primitive object={scene} />
-      {/* The poses come in once he is drawn, so they never hold him up; without them the eyes still flare. */}
-      <group ref={ariseGroup} visible={false}>
-        {poses && (
-          <ErrorBoundary fallback={null}>
-            <Suspense fallback={null}>
-              <Figure url={ARISE_MODEL_URL} materials={ariseMaterials} ready={ariseReady} />
-            </Suspense>
-          </ErrorBoundary>
-        )}
-      </group>
-      {/* His phone is fetched at the summon, so it is in by the time he is clicked. */}
-      <group ref={systemGroup} visible={false}>
-        {poses && summoned && (
-          <ErrorBoundary fallback={null}>
-            <Suspense fallback={null}>
-              <Figure url={SYSTEM_MODEL_URL} materials={systemMaterials} ready={systemReady} />
-            </Suspense>
-          </ErrorBoundary>
-        )}
-        <mesh
-          position={placement.position}
-          quaternion={placement.quaternion}
-          scale={placement.scale}
-          material={screenMaterial}
-          renderOrder={2}
-          frustumCulled={false}
-        >
-          <planeGeometry args={[1, 1]} />
-        </mesh>
-      </group>
-      <SweepMotes director={director} sweep={common.uSweep} band={A.band} halfWidth={0.42} height={space.height} reducedMotion={reducedMotion} />
-      {createPortal(<EyeFlame director={director} reducedMotion={reducedMotion} eyeMix={eyeMix} />, headAnchor)}
+      {/* The System's energy, at his palm (HERO.character.system.palm), on his hand. */}
+      {createPortal(
+        <group position={PALM}>
+          <PalmEnergy director={director} reducedMotion={reducedMotion} />
+        </group>,
+        palmAnchor
+      )}
+      {createPortal(<EyeFlame director={director} reducedMotion={reducedMotion} />, headAnchor)}
     </group>
   );
 }

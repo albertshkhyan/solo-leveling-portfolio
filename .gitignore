@@ -46,6 +46,7 @@ coverage/
 .parcel-cache/
 .turbo/
 .eslintcache
+__pycache__/
 
 # Optional pnpm
 .pnpm-store/

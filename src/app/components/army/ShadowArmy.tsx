@@ -360,7 +360,7 @@ export function ShadowArmy({ director, stage, baseCamera, reducedMotion, highQua
     character.state.glow = 0.5 + 0.5 * charge;
     character.state.flare = t !== null && t >= word ? Math.exp(-(t - word) * 4) : 0;
     character.state.settle = 0;
-    character.visible = !director.actorsHidden && character.state.reveal > 0.002;
+    character.visible = character.state.reveal > 0.002;
     character.symbolStrength = 0;
 
     let lastRise = 0;
@@ -377,7 +377,7 @@ export function ShadowArmy({ director, stage, baseCamera, reducedMotion, highQua
       if (mobile) {
         row = carouselPlace(i - director.carouselPos);
         const tall = igris ? IGRIS_BOUNDS.stand.y[1] : boundsTop(spec.bounds);
-        const wide = igris ? IGRIS_BOUNDS.stand.x[1] - IGRIS_BOUNDS.stand.x[0] : boundsWidth(spec.bounds);
+        const wide = igris ? IGRIS_BOUNDS.stand.x[1] - IGRIS_BOUNDS.stand.x[0] : (spec.carouselWidth ?? boundsWidth(spec.bounds));
         const scale = Math.min((row.height * LOOK.characterHeight * row.depth) / tall, (row.width * screenWidth * row.depth) / wide);
         pl = { x: screenMiddle + row.x * screenWidth, depth: row.depth, scale };
       } else if (!igris) pl = places!.get(spec.slot)!;
@@ -411,7 +411,7 @@ export function ShadowArmy({ director, stage, baseCamera, reducedMotion, highQua
       const state = circleState(tt, circleCharge, spec, i + 1, slots.length + 1);
       if (reducedMotion) state.flare = 0;
       c.state = state;
-      c.visible = !(igris && director.actorsHidden) && inRow;
+      c.visible = inRow;
       c.progress = progress;
       c.since = em.since;
       c.height = slot.height;
@@ -503,7 +503,7 @@ export function ShadowArmy({ director, stage, baseCamera, reducedMotion, highQua
       time: director.time,
       armyT: t ?? -100,
       ariseAt: word,
-      charge: director.actorsHidden || director.armyAt !== null ? 0 : charge,
+      charge: director.armyAt !== null ? 0 : charge,
       circles,
       floorY: s.groundY,
       shock:
