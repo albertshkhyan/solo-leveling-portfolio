@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /* global process, console, Buffer */
 /**
- * Packs a still figure exported by Blender (a GLB: one mesh, a base colour texture) the way the
- * website's models are packed: positions quantised to 16 bits, normals to 8 (octahedral), texture
- * coordinates to 16, colours to 8 (KHR_mesh_quantization), the vertices reordered for the cache,
- * and everything Meshopt-compressed (EXT_meshopt_compression) with the project's own meshoptimizer.
- * The texture is kept as it is (WebP from Blender: EXT_texture_webp). What gltf-transform's
- * `meshopt` step does, without a network install.
+ * Packs a still model exported by Blender (a GLB: one mesh, one material and its textures) the way
+ * the website's models are packed: positions quantised to 16 bits, normals to 8 (octahedral),
+ * texture coordinates to 16, colours to 8 (KHR_mesh_quantization), the vertices reordered for the
+ * cache, and everything Meshopt-compressed (EXT_meshopt_compression) with the project's own
+ * meshoptimizer. The textures are kept as they are (WebP from Blender: EXT_texture_webp), and the
+ * material as Blender wrote it (a figure's base colour; a device's base colour, metal and
+ * roughness, and normal maps). What gltf-transform's `meshopt` step does, without a network install.
  *
  *   node scripts/models/pack-glb.mjs IN.glb OUT.glb
  */
@@ -183,13 +184,13 @@ async function main() {
   // Compress each stream.
   const streams = [];
   const compressed = [];
-  const image = json.images?.length ? readImage(json, bin, 0) : null;
+  const images = (json.images ?? []).map((_, i) => readImage(json, bin, i));
   let binLength = 0;
   const bufferViews = [];
-  if (image) {
-    bufferViews.push({ buffer: 0, byteOffset: 0, byteLength: image.bytes.length });
+  for (const image of images) {
+    bufferViews.push({ buffer: 0, byteOffset: binLength, byteLength: image.bytes.length });
     compressed.push(image.bytes);
-    binLength = pad4(image.bytes.length);
+    binLength += pad4(image.bytes.length);
   }
   let fallbackOffset = 0;
   const addStream = (bytes, count, stride, mode, filter, target, withStride) => {
@@ -232,10 +233,12 @@ async function main() {
   const name = json.nodes?.[0]?.name || mesh.name || 'mesh';
   const material = json.materials?.[prim.material ?? 0] ?? { name: 'Material_0' };
   delete material.extras;
-  const webp = image && image.mimeType === 'image/webp';
+  const webp = images.some((image) => image.mimeType === 'image/webp');
+  // The material's own extensions (KHR_materials_*), as Blender declared them.
+  const materialExtensions = (json.extensionsUsed ?? []).filter((e) => e.startsWith('KHR_materials_'));
   const out = {
     asset: { generator: 'solo-leveling-portfolio pack-glb (meshoptimizer)', version: '2.0' },
-    extensionsUsed: ['EXT_meshopt_compression', 'KHR_mesh_quantization', ...(webp ? ['EXT_texture_webp'] : [])],
+    extensionsUsed: ['EXT_meshopt_compression', 'KHR_mesh_quantization', ...(webp ? ['EXT_texture_webp'] : []), ...materialExtensions],
     extensionsRequired: ['EXT_meshopt_compression', 'KHR_mesh_quantization', ...(webp ? ['EXT_texture_webp'] : [])],
     accessors,
     bufferViews,
@@ -246,11 +249,16 @@ async function main() {
     scene: 0,
     scenes: [{ name: 'Scene', nodes: [0] }],
   };
-  if (image) {
-    out.images = [{ name: image.name || name, mimeType: image.mimeType, bufferView: 0 }];
+  if (images.length) {
+    out.images = images.map((image, i) => ({ name: image.name || `${name}-${i}`, mimeType: image.mimeType, bufferView: i }));
     out.samplers = [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }];
-    out.textures = [webp ? { sampler: 0, extensions: { EXT_texture_webp: { source: 0 } } } : { sampler: 0, source: 0 }];
-    material.pbrMetallicRoughness = { ...(material.pbrMetallicRoughness || {}), baseColorTexture: { index: 0 } };
+    // Each texture as Blender wrote it (the material refers to them by number), on the one sampler.
+    const textures = json.textures?.length ? json.textures : [{ source: 0 }];
+    out.textures = textures.map((t) => {
+      const source = t.source ?? t.extensions?.EXT_texture_webp?.source ?? 0;
+      return images[source].mimeType === 'image/webp' ? { sampler: 0, extensions: { EXT_texture_webp: { source } } } : { sampler: 0, source };
+    });
+    if (!json.textures?.length) material.pbrMetallicRoughness = { ...(material.pbrMetallicRoughness || {}), baseColorTexture: { index: 0 } };
   }
 
   // The GLB: header, JSON chunk (padded with spaces), BIN chunk (padded with zeros).

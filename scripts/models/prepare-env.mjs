@@ -38,6 +38,14 @@ export const ENV = [
   { name: 'keep', match: 'Castle_Ravenloft', mode: 'sprite', view: 'front', size: 768, kb: 160, use: 'public/textures/env/keep.webp: a far silhouette after the summon' },
   { name: 'crystals', match: 'aether_crystal_cluster', mode: 'sprite', view: 'front', size: 640, kb: 140, use: 'src/assets/env/crystals.webp: the Skills section' },
   { name: 'citadel', match: 'Moonlit_Arcane_Citadel', mode: 'sprite', view: 'front', size: 1024, kb: 200, use: 'src/assets/env/citadel.webp: the shadow army section' },
+  // Its runes glow in the base colour (there is no emission map): the platform's shader finds them by their colour.
+  { name: 'reliquary', match: 'Runestone_Reliquary', mode: 'mesh', faces: 40000, texture: 1024, kb: 1200, use: 'public/models/projects/reliquary.glb: the Projects section, the platform under each card' },
+  // The Experience section's path (none has an emission map: the stage's shaders find their glow by colour).
+  // The "Sky Citadel" download is a floating island with a rune on its front: one under each role.
+  { name: 'island', match: 'Violet_Sky_Citadel', mode: 'mesh', faces: 24000, texture: 1024, normal: 1024, bake: [0.004, 0.012], kb: 800, use: 'public/models/experience/island.glb: the Experience section, the island under each role' },
+  { name: 'portal', match: 'Violet_Dominion_Portal', mode: 'mesh', faces: 40000, texture: 1024, kb: 1000, use: 'public/models/experience/portal.glb: the Experience section, the gate at the top of the path' },
+  { name: 'ledge', match: 'Violet_Rift_Mountain', mode: 'mesh', faces: 16000, texture: 1024, normal: 1024, kb: 700, use: 'public/models/experience/ledge.glb: the Experience section, the rock the figure stands on' },
+  { name: 'vigil', match: 'Shadowbound_Vigil', mode: 'mesh', faces: 36000, texture: 1024, normal: 1024, bake: [0.002, 0.006], kb: 900, use: 'public/models/experience/vigil.glb: the Experience section, the figure at the foot of the path' },
 ];
 
 function args() {
@@ -91,6 +99,8 @@ function main() {
       '--input', join(a.src, src), '--out', a.out, '--name', item.name, '--mode', item.mode];
     if (item.faces) py.push('--faces', String(item.faces));
     if (item.texture) py.push('--texture', String(item.texture));
+    if (item.normal) py.push('--bake-normal', String(item.normal));
+    if (item.bake) py.push('--bake-extrusion', String(item.bake[0]), '--bake-ray', String(item.bake[1]));
     if (item.view) py.push('--view', item.view);
     if (item.size) py.push('--size', String(item.size));
     if (item.channel) py.push('--channel', item.channel);
@@ -119,7 +129,8 @@ function main() {
   }
   const md = ['# Environment assets', '', `Source: ${a.src}`, '', '| name | from | result | size | budget | status | goes to |', '|---|---|---|---|---|---|---|'];
   for (const r of rows) {
-    const what = r.info ? (r.mode === 'mesh' ? `${r.info.faces_source} → ${r.info.faces} triangles, texture ${r.info.texture.join('×')}, size ${r.info.size.join(' × ')}` : `${r.info.pixels.join('×')} px`) : r.note;
+    const normal = r.info?.normal ? `, baked normal map ${r.info.normal.join('×')}` : '';
+    const what = r.info ? (r.mode === 'mesh' ? `${r.info.faces_source} → ${r.info.faces} triangles, texture ${r.info.texture.join('×')}${normal}, size ${r.info.size.join(' × ')}` : `${r.info.pixels.join('×')} px`) : r.note;
     const budget = ENV.find((e) => e.name === r.name).kb;
     md.push(`| ${r.name} | ${r.src ?? '-'} | ${what} | ${r.file ? r.kb + ' KB' : '-'} | ${budget} KB | ${r.status} | ${r.use} |`);
   }

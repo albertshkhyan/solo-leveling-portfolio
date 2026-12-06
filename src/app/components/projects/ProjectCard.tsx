@@ -1,134 +1,191 @@
-import { motion } from 'motion/react';
-import { ProjectCardImage } from './ProjectCardImage';
-import { ProjectCardContent } from './ProjectCardContent';
-import type { Project } from '@/types';
-
-const CLIP_PATH = 'polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px)';
+import { cancelFrame, frame, motion, useMotionValue } from 'motion/react';
+import { Check, Monitor, Smartphone, type LucideIcon } from 'lucide-react';
+import { forwardRef, useEffect } from 'react';
+import type { Project, ProjectPlatform } from '@/types';
+import { DeviceMockup } from './DeviceMockup';
+import { ProjectPedestal } from './ProjectPedestal';
+import { VIEW, bobAt, floatClock, platformIn } from './platform';
 
 type ViewMode = 'business' | 'engineering';
 
+const FRAME_HEIGHT = 402;
+/** Where the platform under the card is, in the card's box. */
+export const PLATFORM_BOX = platformIn(FRAME_HEIGHT);
+
+/**
+ * A card's design size (CSS px): its frame, floating above its platform. The carousel draws every
+ * card at this size and scales it about `stand` (where its platform meets the ground): the one in
+ * the middle to fit the screen, its neighbours smaller, all standing on one ground.
+ */
+export const CARD = {
+  width: 320,
+  frameHeight: FRAME_HEIGHT,
+  device: { width: 288, height: 196 },
+  stand: PLATFORM_BOX.stand,
+} as const;
+export const CARD_HEIGHT = Math.ceil(PLATFORM_BOX.bottom + 6);
+
+/** The frame: its top corners cut deeper than its bottom ones. */
+const FRAME = 'polygon(24px 0, calc(100% - 24px) 0, 100% 24px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 24px)';
+
+const PLATFORMS: { platform: ProjectPlatform; label: string; Icon: LucideIcon }[] = [
+  { platform: 'mobile', label: 'Mobile App', Icon: Smartphone },
+  { platform: 'web', label: 'Web App', Icon: Monitor },
+];
+
+/** The status on the platform's front: halfway down its face. */
+const BADGE_Y = (PLATFORM_BOX.top + PLATFORM_BOX.radius * VIEW.sin + PLATFORM_BOX.bottom) / 2;
+
+function businessTeaser(project: Project): string {
+  const { revenueImpact, userGrowth } = project.businessMetrics;
+  return revenueImpact || userGrowth || '';
+}
+
 interface ProjectCardProps {
   project: Project;
-  index: number;
-  isCenter: boolean;
-  isSelected: boolean;
-  hasSelection: boolean;
   viewMode: ViewMode;
+  /** In the middle of the carousel: lit, and it opens the project (its devices can be chosen). */
+  active: boolean;
+  /** Its place in the carousel. */
+  place: number;
+  /** The middle card opens the project; a neighbour comes to the middle. */
   onSelect: () => void;
+  /** Its button is in the tab order (the middle card's only). */
+  focusable: boolean;
+  /** Rising and falling above its platform (not when out of sight, nor for reduced motion). */
+  floating: boolean;
+  /** Its own phase in the rise and fall, shared with its platform's glow. */
+  phase: number;
+  /**
+   * Its platform: drawn by the carousel's canvas (`live`, or `loading` until it is), or, where the
+   * page cannot draw in 3D, a stone pedestal of its own (`css`).
+   */
+  platform: 'loading' | 'live' | 'css';
 }
 
-export function ProjectCard({ project, index, isCenter, isSelected, hasSelection, viewMode, onSelect }: ProjectCardProps) {
-  const cardSize = isCenter
-    ? 'w-[260px] h-[380px] sm:w-[300px] sm:h-[460px] md:w-[320px] md:h-[500px]'
-    : 'w-[220px] h-[340px] sm:w-[260px] sm:h-[400px] md:w-[280px] md:h-[440px]';
+export const ProjectCard = forwardRef<HTMLButtonElement, ProjectCardProps>(function ProjectCard(
+  { project, viewMode, active, place, onSelect, focusable, floating, phase, platform },
+  ref
+) {
+  const c = project.glowColor;
+  const Icon = project.icon;
+  const lift = useMotionValue(0);
+  useEffect(() => {
+    if (!floating) return;
+    // By the float clock: it holds still while a device is off its card, and goes on from there.
+    const float = () => lift.set(-bobAt(floatClock.now(), phase));
+    frame.update(float, true);
+    return () => cancelFrame(float);
+  }, [floating, phase, lift]);
 
   return (
-    <motion.button
-      type="button"
-      onClick={onSelect}
-      aria-label={`View details for ${project.name}, ${project.subtitle}`}
-      aria-current={isCenter ? 'true' : undefined}
-      className="relative group"
-      initial={{ opacity: 0, y: 20 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true }}
-      transition={{ duration: 0.5, delay: index * 0.1 }}
-      whileHover={{ scale: 1.05, y: -10, rotateY: index < 1 ? 3 : index > 1 ? -3 : 0 }}
-      whileTap={{ scale: 0.98 }}
-      animate={{
-        scale: isCenter ? 1.08 : 1,
-        y: isCenter ? -5 : 0,
-        filter: isCenter ? 'brightness(1.1)' : hasSelection && !isSelected ? 'blur(3px) brightness(0.7)' : 'brightness(0.95)',
-        opacity: hasSelection && !isSelected ? 0.5 : 1,
-      }}
-      style={{ transformStyle: 'preserve-3d', perspective: '1000px' }}
-    >
-      {isCenter && (
-        <motion.div
-          className="absolute inset-0 -z-10"
-          animate={{ opacity: [0.3, 0.6, 0.3], scale: [1, 1.2, 1] }}
-          transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
+    <div className="relative" data-platform={platform} style={{ width: CARD.width, height: CARD_HEIGHT }}>
+      {platform === 'css' && (
+        <div className="absolute inset-x-0" style={{ top: PLATFORM_BOX.top - 19 }}>
+          <ProjectPedestal project={project} active={active} />
+        </div>
+      )}
+      {platform !== 'css' && (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[11px] font-bold uppercase tracking-[0.12em] transition-opacity duration-700 ${platform === 'live' ? 'opacity-100' : 'opacity-0'}`}
           style={{
-            background: `radial-gradient(circle, ${project.glowColor} 0%, transparent 70%)`,
-            filter: 'blur(40px)',
+            top: BADGE_Y - 12.5,
+            height: 25,
+            color: '#4ADE80',
+            borderColor: 'rgba(74, 222, 128, 0.55)',
+            background: 'rgba(4, 18, 12, 0.9)',
+            boxShadow: '0 0 14px rgba(74, 222, 128, 0.25), inset 0 0 8px rgba(74, 222, 128, 0.12)',
           }}
-        />
+        >
+          <Check aria-hidden="true" size={13} strokeWidth={3} />
+          Complete
+        </span>
       )}
 
-      <div
-        className={`relative overflow-hidden transition-all duration-500 ${cardSize}`}
-        style={{
-          clipPath: CLIP_PATH,
-          background: 'linear-gradient(145deg, rgba(15, 23, 42, 0.98) 0%, rgba(8, 12, 24, 0.98) 100%)',
-          border: `1.5px solid ${project.borderColor}`,
-          boxShadow: `0 25px 70px -12px rgba(0,0,0,0.8), 0 0 0 1px ${project.borderColor}30, inset 0 2px 4px rgba(255,255,255,0.06), inset 0 0 40px ${project.borderColor}08`,
-        }}
-      >
+      {/* The frame, floating above its platform */}
+      <motion.div className="absolute inset-x-0 top-0" style={{ height: CARD.frameHeight, y: lift }}>
+        {/* The card's button, under the frame (which lets the pointer through, but for its devices) */}
+        <button
+          ref={ref}
+          type="button"
+          data-carousel="card"
+          tabIndex={focusable ? 0 : -1}
+          onClick={onSelect}
+          aria-label={active ? `View details for ${project.name}, ${project.subtitle}` : `Show ${project.name}`}
+          className="absolute inset-0 cursor-pointer rounded-[18px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3BA4FF] focus-visible:ring-offset-4 focus-visible:ring-offset-[#0A0F1F]"
+        />
         <div
-          className="absolute top-3 right-3 z-20 inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-semibold tracking-[0.12em] text-[#E2E8F0] bg-slate-950/80"
-          style={{
-            borderColor: `${project.glowColor}80`,
-            boxShadow: '0 2px 6px rgba(15,23,42,0.7)',
-          }}
-          aria-hidden
+          className="pointer-events-none relative h-full transition-[filter] duration-500"
+          style={{ filter: `drop-shadow(0 0 ${active ? 16 : 7}px ${c}${active ? '99' : '55'})` }}
         >
-          <span className="h-1.5 w-1.5 rounded-full mr-1.5" style={{ backgroundColor: project.glowColor }} />
-          <span className="uppercase">{project.tier}</span>
-        </div>
-        <div
-          className="absolute inset-0 pointer-events-none z-10"
-          style={{
-            background: `linear-gradient(135deg, rgba(255,255,255,0.1) 0%, transparent 30%, transparent 70%, rgba(255,255,255,0.06) 100%), linear-gradient(to bottom, ${project.borderColor}15 0%, transparent 20%, transparent 80%, ${project.borderColor}10 100%)`,
-            clipPath: CLIP_PATH,
-          }}
-        />
-        <motion.div
-          className="absolute inset-0 pointer-events-none opacity-0 group-hover:opacity-100 z-[5]"
-          animate={{ x: ['-100%', '200%'] }}
-          transition={{ duration: 1.8, repeat: Infinity, repeatDelay: 4, ease: 'easeInOut' }}
-          style={{
-            background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.12), transparent)',
-            width: '40%',
-            transform: 'skewX(-15deg)',
-          }}
-        />
-
-        <ProjectCardImage project={project} />
-        <ProjectCardContent project={project} viewMode={viewMode} />
-
-        <div
-          className="absolute bottom-0 left-0 right-0 h-[4px] opacity-90 group-hover:opacity-100 transition-opacity z-20"
-          style={{
-            background: `linear-gradient(90deg, transparent 0%, ${project.glowColor} 50%, transparent 100%)`,
-            boxShadow: `0 0 35px ${project.glowColor}, 0 -15px 30px ${project.glowColor}50, inset 0 1px 2px rgba(255,255,255,0.3)`,
-          }}
-        />
-        <div
-          className="absolute -bottom-10 left-0 right-0 h-10 opacity-60 pointer-events-none"
-          style={{
-            background: `radial-gradient(ellipse 80% 50% at center top, ${project.glowColor}50, transparent 70%)`,
-            filter: 'blur(12px)',
-          }}
-        />
-        <div
-          className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none z-[15]"
-          style={{
-            boxShadow: `inset 0 0 40px ${project.glowColor}30, 0 0 50px ${project.glowColor}35, 0 0 0 2.5px ${project.borderColor}80`,
-            clipPath: CLIP_PATH,
-          }}
-        />
-        {isCenter && (
-          <motion.div
-            className="absolute inset-0 pointer-events-none z-[12]"
-            animate={{ opacity: [0, 0.4, 0] }}
-            transition={{ duration: 2.5, repeat: Infinity, ease: 'easeInOut' }}
+          <span className="absolute inset-0" style={{ clipPath: FRAME, background: `linear-gradient(180deg, ${c} 0%, ${c}70 42%, ${c}d0 100%)` }} />
+          <span
+            className="absolute inset-[1.5px]"
             style={{
-              boxShadow: `inset 0 0 50px ${project.glowColor}60, 0 0 60px ${project.glowColor}40`,
-              clipPath: CLIP_PATH,
+              clipPath: FRAME,
+              background: `radial-gradient(100% 48% at 50% 0%, ${c}2e 0%, transparent 72%), radial-gradient(80% 30% at 50% 100%, ${c}24 0%, transparent 70%), linear-gradient(180deg, rgba(17, 23, 46, 0.97) 0%, rgba(8, 11, 24, 0.98) 100%)`,
             }}
           />
-        )}
-      </div>
-    </motion.button>
+          <div className="relative flex h-full flex-col items-center px-4 pt-4 text-center">
+            <div className="flex h-[26px] items-center gap-2">
+              {PLATFORMS.filter(({ platform: p }) => project.platforms.includes(p)).map(({ platform: p, label, Icon: PlatformIcon }) => (
+                <span
+                  key={p}
+                  className="flex h-[26px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold text-[#E2E8F0]"
+                  style={{ borderColor: `${c}99`, background: 'rgba(8, 12, 28, 0.85)', boxShadow: `0 0 10px ${c}33, inset 0 0 8px ${c}1f` }}
+                >
+                  <PlatformIcon size={13} color={c} strokeWidth={2.2} />
+                  {label}
+                </span>
+              ))}
+            </div>
+            <div className="mt-2.5">
+              <DeviceMockup project={project} width={CARD.device.width} height={CARD.device.height} interactive={active} place={place} />
+            </div>
+            <span className="mt-3 flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-[0.22em]" style={{ color: c }}>
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: c, boxShadow: `0 0 6px ${c}` }} />
+              {project.tier}
+            </span>
+            <h3
+              className="mt-1 font-carved text-[27px] font-normal leading-[1.15] text-white"
+              style={{ textShadow: `0 2px 6px rgba(0, 0, 0, 0.7), 0 0 22px ${c}55` }}
+            >
+              {project.name}
+            </h3>
+            <p className="mt-1 line-clamp-1 text-[12.5px] font-medium text-[#CBD5E1]">{project.subtitle}</p>
+            {viewMode === 'business' ? (
+              <p className="mt-1 line-clamp-2 text-[11.5px] leading-[15px] text-[#94A3B8]">{businessTeaser(project)}</p>
+            ) : (
+              <div className="mt-1.5 flex flex-wrap justify-center gap-1">
+                {project.stack.map((tech) => (
+                  <span
+                    key={tech}
+                    className="rounded-[3px] border px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide text-[#CBD5E1]"
+                    style={{ borderColor: `${c}55`, background: `${c}14` }}
+                  >
+                    {tech}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        {/* Its emblem, a seal on the frame's foot */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center justify-center rounded-full"
+          style={{
+            top: CARD.frameHeight - 22,
+            width: 44,
+            height: 44,
+            background: 'radial-gradient(circle, #121a30 0%, #070a14 100%)',
+            boxShadow: `0 0 0 1.5px ${c}cc, 0 0 ${active ? 20 : 12}px ${c}${active ? 'aa' : '66'}, inset 0 0 12px ${c}55`,
+          }}
+        >
+          <Icon size={21} color={c} strokeWidth={2} style={{ filter: `drop-shadow(0 0 5px ${c})` }} />
+        </span>
+      </motion.div>
+    </div>
   );
-}
+});

@@ -1,3 +1,17 @@
+import {
+  ArrowLeftRight,
+  CalendarDays,
+  FlagTriangleRight,
+  Footprints,
+  Gem,
+  Gift,
+  Mail,
+  Scale,
+  Shirt,
+  ShoppingCart,
+  Ticket,
+  Truck,
+} from 'lucide-react';
 import type { Project } from '@/types';
 
 const UNSPLASH_BASE = 'https://images.unsplash.com';
@@ -10,6 +24,8 @@ export const projects: Project[] = [
     description:
       'Customer website + partner app + admin dashboard with NestJS API connecting customers, movers/truckers, and internal operations.',
     image: `${UNSPLASH_BASE}/photo-1607472586893-edb57bdc0e39${IMG_PARAMS}`,
+    platforms: ['web', 'mobile'],
+    icon: Truck,
     stack: ['React', 'React Native', 'NestJS', 'TypeScript', 'PostgreSQL'],
     tier: 'ENTERPRISE',
     tierColor: 'from-amber-500 to-orange-600',
@@ -41,6 +57,8 @@ export const projects: Project[] = [
     description:
       'Print e-commerce platform. Order print products (postcards, business cards, EDDM), upload/customize artwork, proofs, payments, and fulfillment/shipping workflows.',
     image: `${UNSPLASH_BASE}/photo-1557804506-669a67965ba0${IMG_PARAMS}`,
+    platforms: ['web'],
+    icon: Mail,
     stack: ['React', 'TypeScript', 'Node.js', 'PostgreSQL'],
     tier: 'SCALABLE',
     tierColor: 'from-cyan-400 to-blue-500',
@@ -71,6 +89,8 @@ export const projects: Project[] = [
     description:
       'Luxury marketplace (Farfetch-style). Product catalog, discovery, checkout flows, and admin operations for an e-commerce marketplace.',
     image: `${UNSPLASH_BASE}/photo-1441984904996-e0b6ba687e04${IMG_PARAMS}`,
+    platforms: ['web'],
+    icon: Gem,
     stack: ['React', 'TypeScript', 'Node.js', 'PostgreSQL'],
     tier: 'ENTERPRISE',
     tierColor: 'from-violet-400 to-purple-500',
@@ -101,6 +121,8 @@ export const projects: Project[] = [
     description:
       'Law practice web app (traffic / DUI / defense). Client intake and case workflows tailored for a legal services website.',
     image: `${UNSPLASH_BASE}/photo-1589829545856-d10d557cf95f${IMG_PARAMS}`,
+    platforms: ['web'],
+    icon: Scale,
     stack: ['React', 'TypeScript', 'Node.js'],
     tier: 'SCALABLE',
     tierColor: 'from-emerald-400 to-teal-500',
@@ -132,6 +154,8 @@ export const projects: Project[] = [
     description:
       'Reciprocal tee-time booking platform. Web apps for members and clubs + admin dashboard, backed by a Node.js/TypeScript API.',
     image: `${UNSPLASH_BASE}/photo-1535131749006-b7f58c99034b${IMG_PARAMS}`,
+    platforms: ['web'],
+    icon: ArrowLeftRight,
     stack: ['React', 'Node.js', 'TypeScript', 'PostgreSQL'],
     tier: 'SCALABLE',
     tierColor: 'from-cyan-400 to-blue-500',
@@ -164,6 +188,8 @@ export const projects: Project[] = [
       'Wishlist / gift registry app. Public profile URL, wish items (price/link/image), cart/checkout so others can purchase or contribute.',
     image: `${UNSPLASH_BASE}/photo-1549465220-1a8b9238cd48${IMG_PARAMS}`,
     fallbackImage: `${UNSPLASH_BASE}/photo-1513542789411-b6d5d1f0a47f${IMG_PARAMS}`,
+    platforms: ['web'],
+    icon: Gift,
     stack: ['React', 'TypeScript', 'Node.js'],
     tier: 'STARTUP',
     tierColor: 'from-pink-400 to-rose-500',
@@ -194,6 +220,8 @@ export const projects: Project[] = [
     description:
       '2D sneaker builder platform with advanced canvas technology and interactive UI for custom footwear design.',
     image: `${UNSPLASH_BASE}/photo-1542291026-7eec264c27ff${IMG_PARAMS}`,
+    platforms: ['web'],
+    icon: Footprints,
     stack: ['React', 'TypeScript', 'Fabric.js', 'Canvas'],
     tier: 'SCALABLE',
     tierColor: 'from-orange-400 to-red-500',
@@ -224,6 +252,8 @@ export const projects: Project[] = [
     description:
       'Marketplace (Next.js). Buy/sell platform with profiles, cart/checkout, payments, and marketplace flows.',
     image: `${UNSPLASH_BASE}/photo-1556742049-0cfed4f6a45d${IMG_PARAMS}`,
+    platforms: ['web'],
+    icon: ShoppingCart,
     stack: ['Next.js', 'TypeScript', 'Node.js', 'PostgreSQL'],
     tier: 'STARTUP',
     tierColor: 'from-emerald-400 to-teal-500',
@@ -254,6 +284,8 @@ export const projects: Project[] = [
     description:
       'Golf tee-time scheduling app that helps courses and players manage tee-time bookings, rounds, and groups from mobile.',
     image: `${UNSPLASH_BASE}/photo-1535131749006-b7f58c99034b${IMG_PARAMS}`,
+    platforms: ['mobile'],
+    icon: FlagTriangleRight,
     stack: ['React Native', 'Expo', 'TypeScript', 'Firebase'],
     tier: 'MOBILE',
     tierColor: 'from-emerald-400 to-lime-500',
@@ -284,6 +316,8 @@ export const projects: Project[] = [
     description:
       'Social events and ticketing mobile app for creating/joining events, managing tickets and raffles, and sharing affiliate links.',
     image: `${UNSPLASH_BASE}/photo-1511578314322-379afb476865${IMG_PARAMS}`,
+    platforms: ['mobile'],
+    icon: Ticket,
     stack: ['React Native', 'TypeScript', 'Firebase', 'Twilio Conversations'],
     tier: 'MOBILE',
     tierColor: 'from-purple-400 to-pink-500',
@@ -314,6 +348,8 @@ export const projects: Project[] = [
     description:
       'Fashion and wardrobe app that lets users save clothing items, organize collections, log outfits, and track stats over time.',
     image: `${UNSPLASH_BASE}/photo-1521572163474-6864f9cf17ab${IMG_PARAMS}`,
+    platforms: ['mobile'],
+    icon: Shirt,
     stack: ['React Native', 'Expo', 'TypeScript', 'Firebase'],
     tier: 'MOBILE',
     tierColor: 'from-sky-400 to-indigo-500',
@@ -344,6 +380,8 @@ export const projects: Project[] = [
     description:
       'Restaurant table booking concept app for browsing venues, viewing layouts, and reserving specific tables and times.',
     image: `${UNSPLASH_BASE}/photo-1521017432531-fbd92d768814${IMG_PARAMS}`,
+    platforms: ['mobile'],
+    icon: CalendarDays,
     stack: ['React Native', 'TypeScript', 'Firebase'],
     tier: 'MOBILE',
     tierColor: 'from-amber-400 to-red-500',
