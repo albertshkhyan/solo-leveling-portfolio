@@ -140,6 +140,10 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   
+  /* Display faces: Roman capitals for titles (the Projects section), and a carved serif for names */
+  --font-title: 'Cinzel', 'Times New Roman', serif;
+  --font-carved: 'Marcellus', 'Times New Roman', serif;
+
   /* Custom theme colors */
   --color-primary-900: var(--primary-900);
   --color-primary-800: var(--primary-800);

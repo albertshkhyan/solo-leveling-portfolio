@@ -1,3 +1,5 @@
+import type { LucideIcon } from 'lucide-react';
+
 export type SkillCategory = 'primary' | 'secondary' | 'additional';
 
 export interface SubSkill {
@@ -68,12 +70,19 @@ export interface CareerRole {
   iconUrl?: string;
 }
 
+/** Where a project runs. Its card shows a laptop for the web, phones for mobile, and both for both. */
+export type ProjectPlatform = 'web' | 'mobile';
+
 export interface Project {
   name: string;
   subtitle: string;
   description: string;
   image: string;
   fallbackImage?: string;
+  /** What it was built for, as its stack shows: web, mobile, or both. */
+  platforms: ProjectPlatform[];
+  /** Its emblem: on its pedestal, and as its app icon on the device's screen. */
+  icon: LucideIcon;
   stack: string[];
   tier: string;
   tierColor: string;

@@ -5,6 +5,9 @@ triangles and 4K maps) for the website, in one of two ways:
   mesh    one mesh for the 3D hero scene: joined, welded, reduced to --faces, put on the ground
           (lowest point at 0, centred), scaled so its largest dimension is 1, and only the base
           colour kept, at --texture px, as WebP. Loose parts (ruins, floating rocks) are kept.
+          --bake-normal SIZE also bakes the detail the reduction took away (a Meshy download's
+          facets and folds are in its millions of triangles, not in its near-flat normal map) from
+          the full mesh onto the reduced one, as a tangent-space normal map of SIZE px.
           Writes OUT/NAME.raw.glb, packed afterwards by scripts/models/pack-glb.mjs.
   sprite  a flat picture of it, unlit (the base colour as it is), on a transparent background,
           from the front or from above, orthographic, --size px on its long side. For what is only
@@ -14,7 +17,7 @@ triangles and 4K maps) for the website, in one of two ways:
 
   blender -b --factory-startup --python scripts/blender/prepare_prop.py -- \
       --input SRC.glb --out DIR --name NAME --mode mesh|sprite [--faces 15000] [--texture 1024]
-      [--view front|top|threequarter] [--size 1024] [--yaw 0] [--channel base|emission]
+      [--bake-normal 1024 [--bake-extrusion 0.01] [--bake-ray 0.03]] [--view front|top|threequarter] [--size 1024] [--yaw 0] [--channel base|emission]
 
 Writes OUT/NAME.json with what came in and what went out. Never writes into the repository.
 """
@@ -37,6 +40,9 @@ def parse():
     p.add_argument('--mode', choices=('mesh', 'sprite'), required=True)
     p.add_argument('--faces', type=int, default=15000)
     p.add_argument('--texture', type=int, default=1024)
+    p.add_argument('--bake-normal', type=int, default=0, help='px; 0: no normal map')
+    p.add_argument('--bake-extrusion', type=float, default=0.01, help='how far out the rays start (the model is 1 across)')
+    p.add_argument('--bake-ray', type=float, default=0.03, help='how far in they reach: short for thin layers (cloth)')
     p.add_argument('--view', choices=('front', 'top', 'threequarter'), default='front')
     p.add_argument('--size', type=int, default=1024)
     p.add_argument('--yaw', type=float, default=0.0, help='degrees about the up axis, before anything else')
@@ -141,6 +147,54 @@ def reduce(ob, faces):
     return before, len(ob.data.polygons)
 
 
+def full_copy(ob):
+    """A copy of the whole mesh, with data and a material of its own, to bake from."""
+    hi = ob.copy()
+    hi.data = ob.data.copy()
+    hi.data.materials[0] = ob.data.materials[0].copy()
+    bpy.context.scene.collection.objects.link(hi)
+    hi.name = ob.name + '-full'
+    return hi
+
+
+def bake_normal(hi, lo, size, path, extrusion=0.01, ray=0.03):
+    """
+    The whole mesh's surface baked onto the reduced one's own UVs, as a tangent-space normal map
+    (Cycles, selected to active: rays cast inward from the reduced surface, pushed out by
+    `extrusion`, up to `ray` long; the model is 1 across), and wired into its material.
+    """
+    sc = bpy.context.scene
+    sc.render.engine = 'CYCLES'
+    sc.cycles.device = 'CPU'
+    sc.cycles.samples = 1
+    img = bpy.data.images.new(lo.name + '-normal', size, size, alpha=False)
+    img.colorspace_settings.name = 'Non-Color'
+    nt = lo.data.materials[0].node_tree
+    node = nt.nodes.new('ShaderNodeTexImage')
+    node.image = img
+    for n in nt.nodes:
+        n.select = False
+    node.select = True
+    nt.nodes.active = node
+    for o in bpy.data.objects:
+        o.select_set(o in (hi, lo))
+    bpy.context.view_layer.objects.active = lo
+    t0 = time.time()
+    bpy.ops.object.bake(type='NORMAL', use_selected_to_active=True, cage_extrusion=extrusion,
+                        max_ray_distance=ray, normal_space='TANGENT', margin=8, margin_type='EXTEND')
+    log(f'normal map baked in {time.time() - t0:.1f} s')
+    img.filepath_raw = path
+    img.file_format = 'PNG'
+    img.save()
+    nm = nt.nodes.new('ShaderNodeNormalMap')
+    nm.space = 'TANGENT'
+    nm.uv_map = lo.data.uv_layers.active.name
+    nt.links.new(node.outputs['Color'], nm.inputs['Color'])
+    bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+    nt.links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
+    return [size, size]
+
+
 def export(ob, path):
     for o in bpy.data.objects:
         o.select_set(o == ob)
@@ -212,7 +266,12 @@ def main():
     if a.mode == 'mesh':
         report['source_size'] = [round(float(v), 4) for v in normalise(ob)]
         report['texture_source'], report['texture'] = base_colour_only(ob, a.texture)
+        hi = full_copy(ob) if a.bake_normal else None
         report['faces_source'], report['faces'] = reduce(ob, a.faces)
+        if hi:
+            # Left in the scene (freeing it takes minutes): the export takes only the reduced mesh.
+            report['normal'] = bake_normal(hi, ob, a.bake_normal, os.path.join(a.out, a.name + '-normal.png'),
+                                           a.bake_extrusion, a.bake_ray)
         co = positions(ob.data)
         # glTF is y-up: what the site sees as width, height, depth
         dim = co.max(axis=0) - co.min(axis=0)

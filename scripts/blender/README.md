@@ -494,6 +494,112 @@ Loaded where the dragon is (not on phones), once the character is drawn, fading 
 
 The Castle download is used only as a far, unnamed silhouette (`keep`); keep its source name off the site.
 
+The Projects section's platform (`reliquary`, mesh, 40k triangles) is prepared the same way:
+
+```sh
+npm run env:prepare -- --src DIR_WITH_THE_DOWNLOAD --out ~/solo-leveling-summon/platform/prepared --only reliquary
+cp ~/solo-leveling-summon/platform/prepared/reliquary.glb public/models/projects/
+```
+
+It keeps more triangles than the scenery: it is seen close, under every card, and turns. Its runes
+are painted violet into the base colour (no emission map), so `PlatformStage.tsx` finds them by
+their colour and lights them in each project's colour. One canvas draws every card's platform;
+the cards are HTML over it (see `src/app/components/projects/platform.ts`). Last run (2026-12-06):
+`~/solo-leveling-summon/platform/prepared/`.
+
+The Experience section's path (`island`, `portal`, `ledge`, `vigil`: all mesh) is prepared the same
+way, one download at a time, each into a folder of its own:
+
+```sh
+npm run env:prepare -- --src DIR_WITH_THE_DOWNLOAD --out ~/solo-leveling-summon/experience/prepared-final/island --only island
+# ... and the same for portal, ledge and vigil, then
+cp ~/solo-leveling-summon/experience/prepared-final/*/*.glb public/models/experience/
+```
+
+The island, the rock and the figure keep a normal map baked from the whole download
+(`--bake-normal SIZE`, from each entry's `normal`): a Meshy download's own normal map is nearly flat,
+so once reduced to 16–36k faces they look smooth without the detail the reduction took away. The
+bake (Cycles, selected to active, tangent space) casts from a little outside the reduced surface to a
+little inside it (each entry's `bake`: `--bake-extrusion` and `--bake-ray`, in the model's units, it
+being 1 across). Keep both short for thin layers, such as the figure's coat, or one layer's detail is
+baked on to the next. None of the four has an emission map: `ExperienceStage.tsx` finds the runes,
+the rock's cracks and the gate's light by their colour. One canvas draws the whole path and the cards
+are HTML over it (see `src/app/components/experience/path.ts`); bump `?v=` in `MODELS` there when a
+model changes. Last run (2026-12-07): `~/solo-leveling-summon/experience/prepared-final/`.
+
+# Devices (the Projects section's cards, and a device brought before the viewer)
+
+```sh
+# The pictures, and src/assets/devices/devices.json
+blender -b --factory-startup --python scripts/blender/devices.py -- \
+    --laptop LAPTOP.glb --phone PHONE.glb --out DIR          # [--width 2000] [--samples 64] [--only laptop,phones,both]
+cd DIR && for f in laptop-0 phones-0 phones-1 both-0 both-1; do
+  magick $f.png -filter Lanczos -resize 960x960 -quality 84 \
+    -define webp:alpha-quality=90 -define webp:method=6 $f.webp
+  magick $f-rim.png -filter Lanczos -resize 960x960 -quality 80 \
+    -define webp:alpha-quality=75 -define webp:method=6 $f-rim.webp
+done                                                        # the .webp and devices.json -> src/assets/devices/
+
+# The live models
+blender -b --factory-startup --python scripts/blender/devices.py -- \
+    --laptop LAPTOP.glb --phone PHONE.glb --out DIR2 --models
+for k in laptop phone; do node scripts/models/pack-glb.mjs DIR2/$k.glb public/models/projects/$k.glb; done
+```
+
+A card shows a laptop for a web app, two phones for a mobile app, and the laptop with a phone in
+front for a product with both (`deviceSetFor` in `src/app/components/projects/devices.ts`, from each
+project's `platforms`). `devices.py` renders each set in EEVEE on transparency one device at a time,
+back to front, with a holdout laid over each screen's glass, so each picture has a hole where its
+screen is; and each device's edges, as a mask the page lights in the project's colour when the
+device is pointed at. The page lays an HTML screen under each hole (`DeviceScreen.tsx`), warped to
+its corners with a CSS `matrix3d`, so the device's own frame, and any device in front of it, cover
+the screen's edges. The screens are drawn from the project's data (its name, subtitle, colour and
+icon), not screenshots.
+
+`devices.json` holds what the page needs to make a picture a live model and back: each set's camera
+(in the picture's pixels) and studio (its lights, in the camera's frame, and the sky's turn); for
+each device, its screen's corners and its outline in the picture and where it stands before the
+camera; for each model, its screen and its bounds. A chosen device's picture is hidden and its live
+model drawn in its place, by the same camera, in the same pose and in the same studio, which turns
+with it as it flies to the viewer (`FocusStage.tsx`). The lens is long, so the pictures are near
+flat and the model's perspective opens up as it comes nearer, never wide-angle.
+
+The cards stay pictures, and one canvas, made when a device is first pointed at, draws only the
+chosen device: the page already runs WebGL canvases for the hero, the Skills cards and the
+platforms, and a browser allows only about sixteen at once.
+
+Three.js's soft lights are not EEVEE's, and cast no shadows (the laptop's lid no longer keeps the
+rims off its keyboard), so `STRENGTH` in `FocusStage.tsx` scales each light of the studio for each
+kind of device. It was fitted by measuring the hand-over (the model drawn over its picture) against
+the pictures: the lit parts within about ten per cent, most within five. Re-fit it after
+re-rendering with other lights or materials.
+
+`--models` reduces the models (`MODELS`: faces and map sizes), clears their custom normals and
+shades them as hard surfaces: smooth, edges sharper than 30° kept sharp, the normals weighted by
+face area, so their flat faces catch the light evenly. Their base colour, metal and roughness, and
+normal maps are written as WebP; `pack-glb.mjs` quantises and Meshopt-compresses them. Bump the
+version in their URLs in `devices.ts` (`?v=2`) when they change.
+
+Where a device behind another is chosen (the laptop behind a phone), the picture of the one in front
+is drawn over its live model until the model has come nearer than it (`FrontCover` in
+`DeviceFocus.tsx`; each device's depth is worked out from `devices.json`).
+
+To move a device or the camera, edit `SETS`; if a different model is used, run with `--probe`
+first: it renders each screen straight on, unlit, and logs how its pixels map to the screen plane,
+which is where `SCREENS` (the glass to cut out) was measured. The laptop's notch and the phone's
+island are drawn by the page, so the cut-out covers the whole glass. Last run (2026-12-07): the
+pictures, `~/solo-leveling-summon/devices/v3/`; the models, `~/solo-leveling-summon/devices/v3-models-2/`.
+
+`src/assets/env/crystals-violet.webp` (the Projects section's crystals) is `crystals.webp` with its
+cyan crystals turned violet and their saturation eased, leaving the rocks as they are:
+
+```sh
+F="kk = (g < 0.12) ? 0 : ((g > 0.3) ? 1 : (g - 0.12) / 0.18); cc = (abs(r - 0.5) < 0.12) ? 1 : 0;"
+magick src/assets/env/crystals.webp -colorspace HSL \
+  -channel G -fx "$F g * (1 - 0.2 * kk * cc)" -channel R -fx "$F r + 0.225 * kk * cc" +channel \
+  -colorspace sRGB -quality 84 -define webp:alpha-quality=90 -define webp:method=6 src/assets/env/crystals-violet.webp
+```
+
 ## Previous character (no longer shipped)
 
 `jinwoo.py` and `jinwoo_rig.py` built the earlier model from the Sketchfab sculpt "Sung Jinwoo"
