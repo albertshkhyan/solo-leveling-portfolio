@@ -10,7 +10,7 @@ import Terminal from 'vite-plugin-terminal';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /** Base path for asset and route resolution. Staging (GitHub Pages) uses repo path; production uses /. */
-const base = process.env.VITE_BASE_URL ?? '/solo-leveling-portfolio/';
+const base = process.env.VITE_BASE_URL ?? '/';
 
 export default defineConfig(({ command }) => ({
   base,
