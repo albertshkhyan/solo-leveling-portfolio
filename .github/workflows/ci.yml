@@ -40,4 +40,4 @@ jobs:
       - name: Build (staging base)
         run: pnpm run build
         env:
-          VITE_BASE_URL: /solo-leveling-portfolio/
+          VITE_BASE_URL: /
